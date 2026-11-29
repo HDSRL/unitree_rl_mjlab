@@ -549,9 +549,9 @@ def unitree_g1_27dof_hands_v21_flat_env_cfg(play: bool = False) -> ManagerBasedR
   cfg.rewards["track_linear_velocity"].weight = 2.0
   cfg.rewards["track_angular_velocity"].weight = 1.5
 
-  # Resume from v2.3's model_15000: the step counter restarts at 0 on resume, so skip
-  # the stage curriculum and apply the style penalties at full strength.
-  cfg.curriculum["hand_stages"].params["stages"] = HAND_STAGES_FINAL_ONLY
-  cfg.curriculum["penalty_scale"].params["initial_scale"] = 1.0
+  # # Resume from v2.3's model_15000: the step counter restarts at 0 on resume, so skip
+  # # the stage curriculum and apply the style penalties at full strength.
+  # cfg.curriculum["hand_stages"].params["stages"] = HAND_STAGES_FINAL_ONLY
+  # cfg.curriculum["penalty_scale"].params["initial_scale"] = 1.0
   
   return cfg
