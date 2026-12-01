@@ -8,13 +8,15 @@ from .env_cfgs import (
   unitree_g1_27dof_rough_env_cfg,
   unitree_g1_27dof_hands_v2_flat_env_cfg,
   unitree_g1_27dof_hands_v21_flat_env_cfg,
+  unitree_g1_27dof_hands_v26_flat_env_cfg,
 )
 from .rl_cfg import (
   unitree_g1_27dof_hands_pose_ppo_runner_cfg,
   unitree_g1_27dof_hands_ppo_runner_cfg,
   unitree_g1_27dof_ppo_runner_cfg,
   unitree_g1_27dof_hands_v2_ppo_runner_cfg,
-  unitree_g1_27dof_hands_v21_ppo_runner_cfg
+  unitree_g1_27dof_hands_v21_ppo_runner_cfg,
+  unitree_g1_27dof_hands_v26_ppo_runner_cfg
 )
 
 
@@ -66,5 +68,15 @@ register_mjlab_task(
   env_cfg=unitree_g1_27dof_hands_v21_flat_env_cfg(),
   play_env_cfg=unitree_g1_27dof_hands_v21_flat_env_cfg(play=True),
   rl_cfg=unitree_g1_27dof_hands_v21_ppo_runner_cfg(),
+  runner_cls=VelocityOnPolicyRunner,
+)
+
+
+# v2.6: carry goals + payload/partner forces + delay + joint friction/armature DR.
+register_mjlab_task(
+  task_id="Unitree-G1-27Dof-HandsV26-Flat",
+  env_cfg=unitree_g1_27dof_hands_v26_flat_env_cfg(),
+  play_env_cfg=unitree_g1_27dof_hands_v26_flat_env_cfg(play=True),
+  rl_cfg=unitree_g1_27dof_hands_v26_ppo_runner_cfg(),
   runner_cls=VelocityOnPolicyRunner,
 )

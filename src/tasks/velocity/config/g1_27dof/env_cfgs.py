@@ -31,11 +31,15 @@ from src.tasks.velocity.mdp.hand_command import (
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from src.tasks.velocity.mdp.curriculums import hand_training_stages, penalty_curriculum
 
+from mjlab.actuator import DelayedActuatorCfg
+from mjlab.envs.mdp import dr
+from src.tasks.velocity.mdp.hand_loads import hand_loads
 
 HAND_TARGETS_PATH = SRC_PATH / "assets/robots/unitree_g1/hand_targets_27dof.pt"
 HAND_POSE_TARGETS_PATH = SRC_PATH / "assets/robots/unitree_g1/hand_pose_targets_27dof.pt"
 
 HAND_POSE_TARGETS_NATURAL_PATH = SRC_PATH / "assets/robots/unitree_g1/hand_pose_targets_27dof_natural.pt"
+HAND_POSE_TARGETS_CARRY_PATH = SRC_PATH / "assets/robots/unitree_g1/hand_pose_targets_27dof_carry.pt"
 
 # Joint groups (regex). Each joint matches exactly one pattern in each group.
 ARM_JOINTS = (r".*_shoulder_.*", r".*_elbow_.*", r".*_wrist_.*")
@@ -555,3 +559,87 @@ def unitree_g1_27dof_hands_v21_flat_env_cfg(play: bool = False) -> ManagerBasedR
   # cfg.curriculum["penalty_scale"].params["initial_scale"] = 1.0
   
   return cfg
+
+
+def unitree_g1_27dof_hands_v26_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """v2.6: v2.5 + carry goals, hand loads, delay, joint friction/damping/armature.
+
+  v2.5 is the v2.1 config with v2.4's arm penalties and walking weights, trained
+  from scratch. v2.6 adds what the hardware and payload tests asked for:
+    - carry goals: palms tilted up 30-90 deg (the natural library had none above 60)
+    - payload (0-3 kg) and partner pulls (+-10 N) on the hands, ramped in
+    - actuation delay 0-10 ms and joint friction/damping/armature randomization
+    - walking reward a bit stronger (backward/sideways still behind velocity-only)
+  """
+  cfg = unitree_g1_27dof_hands_v21_flat_env_cfg(play=play)
+
+  # Goals: the natural library + the IK "carry" family (scripts/build_hand_carry_targets.py).
+  cfg.commands["hands"].library_path = str(HAND_POSE_TARGETS_CARRY_PATH)
+
+  if play:
+    return cfg
+
+  # Walking worth a bit more (v2.5: 2.0 / 1.5).
+  cfg.rewards["track_linear_velocity"].weight = 2.5
+  cfg.rewards["track_angular_velocity"].weight = 2.0
+
+  # Actuation delay: 0-2 physics steps (0-10 ms at 5 ms), re-drawn every 200 steps (1 s).
+  robot = cfg.scene.entities["robot"]
+  delayed_actuators = []
+  for actuator in robot.articulation.actuators:
+    delayed_actuators.append(DelayedActuatorCfg(
+      base_cfg=actuator,
+      delay_min_lag=0,
+      delay_max_lag=2,
+      delay_update_period=200,
+    ))
+  robot.articulation = replace(robot.articulation, actuators=tuple(delayed_actuators))
+
+  # Joint friction [Nm], damping and armature. The training model has no joint
+  # friction or damping at all; the sim2sim scene and the real robot do.
+  cfg.events["joint_friction"] = EventTermCfg(
+    mode="startup",
+    func=dr.joint_friction,
+    params={
+      "asset_cfg": SceneEntityCfg("robot"),
+      "ranges": {
+        r".*_hip_.*": (0.0, 0.5),
+        r".*_knee_.*": (0.0, 0.5),
+        r".*_ankle_.*": (0.0, 0.5),
+        r"waist_.*": (0.0, 0.5),
+        r".*_shoulder_.*": (0.0, 0.3),
+        r".*_elbow_.*": (0.0, 0.3),
+        r".*_wrist_.*": (0.0, 0.3),
+      },
+    },
+  )
+  cfg.events["joint_damping"] = EventTermCfg(
+    mode="startup",
+    func=dr.joint_damping,
+    params={"asset_cfg": SceneEntityCfg("robot"), "ranges": (0.0, 0.1)},
+  )
+  cfg.events["joint_armature"] = EventTermCfg(
+    mode="startup",
+    func=dr.joint_armature,
+    params={"asset_cfg": SceneEntityCfg("robot"), "ranges": (0.8, 1.2), "operation": "scale"},
+  )
+
+  # Payload (0-3 kg in 70% of episodes) and partner pulls (+-10 N per axis, the same on
+  # both hands), ramped in from iteration 3000 to 9000. See src/tasks/velocity/mdp/hand_loads.py.
+  cfg.events["hand_loads"] = EventTermCfg(
+    mode="step",
+    func=hand_loads,
+    params={
+      "asset_cfg": SceneEntityCfg("robot", body_names=("left_wrist_yaw_link", "right_wrist_yaw_link")),
+      "load_probability": 0.7,
+      "max_load_kg": 3.0,
+      "max_pull_n": 10.0,
+      "pull_s": (1.0, 3.0),
+      "pause_s": (1.0, 4.0),
+      "start_iteration": 3000,
+      "ramp_iterations": 6000,
+      "steps_per_iteration": STEPS_PER_ITERATION,
+    },
+  )
+  return cfg
+

@@ -77,3 +77,10 @@ def unitree_g1_27dof_hands_v21_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.max_iterations = 30001                    # on resume: ADDITIONAL iterations
 
   return cfg
+
+def unitree_g1_27dof_hands_v26_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+  """v2.6: own log folder, from scratch. ~2.2 s/iteration: use the latest checkpoint."""
+  cfg = unitree_g1_27dof_hands_v2_ppo_runner_cfg()
+  cfg.experiment_name = "g1_27dof_hands_v26"
+  cfg.max_iterations = 40001
+  return cfg
