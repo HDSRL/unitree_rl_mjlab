@@ -55,3 +55,9 @@ link_libraries(
 add_executable(unitree_mujoco ${SIM_SRC} src/main.cc)
 
 add_executable(jstest src/joystick/jstest.cc src/joystick/joystick.cc)
+
+# Two-robot simulation (additive): one DDS bridge per robot, fed by shared memory.
+add_executable(g1_shm_bridge src/g1_shm_bridge.cc)
+
+# Two-robot simulator (additive): physics + viewer, robots exchanged through shared memory.
+add_executable(unitree_mujoco_multi ${SIM_SRC} src/main_multi.cc)

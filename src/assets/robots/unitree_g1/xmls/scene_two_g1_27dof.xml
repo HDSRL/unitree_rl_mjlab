@@ -1,0 +1,57 @@
+<mujoco model="two_g1_27dof">
+  <!-- Two copies of the validated single-robot sim2sim model (scene_g1_27dof.xml),
+       robot B 1.2 m in front of robot A, facing it. Every name gets the prefix a_ / b_.
+       file= is relative to THIS file's folder. -->
+  <option timestep="0.002"/>
+    <!-- Same viewer camera as scene_g1_27dof.xml (attach does not copy statistic/visual). -->
+  <statistic center="1.0 0.7 1.0" extent="0.8"/>
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0.9 0.9 0.9"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="-140" elevation="-20"/>
+  </visual>
+  <asset>
+    <model name="g1" file="scene_g1_27dof.xml"/>
+    <texture type="skybox" builtin="flat" rgb1="0 0 0" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+  <worldbody>
+    <light pos="1 0 3.5" dir="0 0 -1" directional="true"/>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+    <frame name="robot_a" pos="0 0 0">
+      <attach model="g1" body="pelvis" prefix="a_"/>
+    </frame>
+    <!-- Robot B 1.2 m to the LEFT of robot A (+y), same heading. -->
+    <frame name="robot_b" pos="0 1.2 0">
+      <attach model="g1" body="pelvis" prefix="b_"/>
+    </frame>
+
+    <!-- Waist roll/pitch are locked on our G1. Dummy joints keep motor slots 13/14 for each robot's bridge
+         (the single scene has the same dummies, but attach only copies the pelvis tree, so add them per robot). -->
+    <body name="a_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_roll_joint"/></body>
+    <body name="a_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_pitch_joint"/></body>
+    <body name="b_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_roll_joint"/></body>
+    <body name="b_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_pitch_joint"/></body>
+  </worldbody>
+  <actuator>
+    <motor name="a_waist_roll" joint="a_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="a_waist_pitch" joint="a_waist_pitch_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_roll" joint="b_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_pitch" joint="b_waist_pitch_joint" ctrlrange="-25 25"/>
+  </actuator>
+  <sensor>
+    <jointpos name="a_waist_roll_pos" joint="a_waist_roll_joint"/>
+    <jointpos name="a_waist_pitch_pos" joint="a_waist_pitch_joint"/>
+    <jointvel name="a_waist_roll_vel" joint="a_waist_roll_joint"/>
+    <jointvel name="a_waist_pitch_vel" joint="a_waist_pitch_joint"/>
+    <jointactuatorfrc name="a_waist_roll_torque" joint="a_waist_roll_joint"/>
+    <jointactuatorfrc name="a_waist_pitch_torque" joint="a_waist_pitch_joint"/>
+    <jointpos name="b_waist_roll_pos" joint="b_waist_roll_joint"/>
+    <jointpos name="b_waist_pitch_pos" joint="b_waist_pitch_joint"/>
+    <jointvel name="b_waist_roll_vel" joint="b_waist_roll_joint"/>
+    <jointvel name="b_waist_pitch_vel" joint="b_waist_pitch_joint"/>
+    <jointactuatorfrc name="b_waist_roll_torque" joint="b_waist_roll_joint"/>
+    <jointactuatorfrc name="b_waist_pitch_torque" joint="b_waist_pitch_joint"/>
+  </sensor>
+</mujoco>

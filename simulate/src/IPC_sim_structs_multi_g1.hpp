@@ -1,0 +1,262 @@
+// Shared memory between the two-robot simulator (unitree_mujoco_multi) and the
+// per-robot DDS bridges (g1_shm_bridge). SIM ONLY: on hardware the real robots
+// replace all of this.
+// Same pattern as IPC_shared_structs_multi.hpp (PayloadAwareMultiAgentNMPC):
+// one named block, the owner creates it, the others attach, one mutex per robot
+// slot, magic + version so a stale block from an old run is refused.
+#ifndef IPC_SIM_STRUCTS_MULTI_G1_HPP
+#define IPC_SIM_STRUCTS_MULTI_G1_HPP
+
+#include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+#define SIM_MAX_G1 2         // robots in the shared block
+#define SIM_G1_NUM_MOTOR 29  // SDK motor slots per G1 (waist roll/pitch are dummies on our 27-DoF)
+
+// Plain data only (no constructors), so the whole block can be zeroed with memset.
+// For a local copy write  simSensorIPC s{};  - the {} sets every field to zero.
+
+// Simulator -> bridge: what the robot's LowState carries.
+struct simSensorIPC
+{
+  double q[SIM_G1_NUM_MOTOR];        // joint position [rad], SDK motor order
+  double dq[SIM_G1_NUM_MOTOR];       // joint velocity [rad/s]
+  double tau_est[SIM_G1_NUM_MOTOR];  // joint torque [Nm]
+  double imu_quat[4];                // w x y z
+  double imu_gyro[3];
+  double imu_acc[3];
+  double sim_time;                   // [s]
+  uint64_t seq;                      // +1 on every write
+};
+
+// Bridge -> simulator: what the robot's LowCmd carries (per-motor PD + feed-forward torque).
+struct simLowCmdIPC
+{
+  double q[SIM_G1_NUM_MOTOR];
+  double dq[SIM_G1_NUM_MOTOR];
+  double kp[SIM_G1_NUM_MOTOR];       // zero until the first LowCmd arrives = no torque
+  double kd[SIM_G1_NUM_MOTOR];
+  double tau[SIM_G1_NUM_MOTOR];
+  uint64_t seq;
+};
+
+// Simulator -> bridge: the gamepad, already mirrored for this robot if needed.
+struct simJoystickIPC
+{
+  int back, start, LB, RB, A, B, X, Y;    // buttons: 1 = pressed
+  int up, down, left, right, LT, RT;
+  double lx, ly, rx, ry;                  // sticks, -1 .. 1
+};
+
+struct simRobotSlotIPC
+{
+  pthread_mutex_t mutex;
+  simSensorIPC sensor;
+  simLowCmdIPC lowcmd;
+  simJoystickIPC joystick;
+};
+
+struct simDataIPCBlock
+{
+  uint32_t magic;
+  uint32_t version;
+  int max_robots;
+  simRobotSlotIPC slots[SIM_MAX_G1];
+};
+
+namespace ipc_sim_multi_g1 {
+
+constexpr uint32_t kMagic = 0x4731534d;  // "G1SM"
+constexpr uint32_t kVersion = 1;
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc";
+
+// This process's handle to the shared block (same as IPCContext in the A1 code).
+// "ctx" below is short for context. Every process has its own one.
+struct IPCContext {
+  int fd = -1;                       // file descriptor from shm_open
+  simDataIPCBlock* block = nullptr;  // pointer to the shared block after mmap
+  bool owner = false;                // true in the simulator (it created the block)
+  std::string shm_name;
+};
+
+inline IPCContext& context() {
+  static IPCContext ctx;  // created once per process, on first use
+  return ctx;
+}
+
+inline bool lockSlot(simRobotSlotIPC& slot) {
+  const int rc = pthread_mutex_lock(&slot.mutex);
+  if (rc == 0) {
+    return true;
+  }
+  if (rc == EOWNERDEAD) {  // the process holding the lock crashed: take the lock over
+    pthread_mutex_consistent(&slot.mutex);
+    return true;
+  }
+  std::cerr << "ERROR: pthread_mutex_lock failed (" << rc << ")" << std::endl;
+  return false;
+}
+
+// owner = true : the simulator creates the block (call unlinkSimDataIPC() first).
+// owner = false: a bridge attaches to the block the simulator created.
+// shm_open = open a shared memory block by name (it shows up as /dev/shm/<name>).
+// mmap     = map it into this process, so it can be used through a pointer.
+inline bool initSimDataIPC(bool owner, const std::string& shm_name = kDefaultShmName) {
+  IPCContext& ctx = context();
+  if (ctx.block != nullptr) {
+    return true;
+  }
+
+  const size_t block_size = sizeof(simDataIPCBlock);
+  int fd = -1;
+  if (owner) {
+    fd = shm_open(shm_name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0666);
+  } else {
+    fd = shm_open(shm_name.c_str(), O_RDWR, 0666);
+  }
+  if (fd < 0) {
+    std::cerr << "ERROR: shm_open failed for " << shm_name << " errno=" << errno
+              << (owner ? "" : " (is the simulator running?)") << std::endl;
+    return false;
+  }
+  if (owner && ftruncate(fd, static_cast<off_t>(block_size)) != 0) {  // set the block's size
+    std::cerr << "ERROR: ftruncate failed errno=" << errno << std::endl;
+    close(fd);
+    return false;
+  }
+  void* mem = mmap(nullptr, block_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (mem == MAP_FAILED) {
+    std::cerr << "ERROR: mmap failed errno=" << errno << std::endl;
+    close(fd);
+    return false;
+  }
+  ctx.fd = fd;
+  ctx.block = static_cast<simDataIPCBlock*>(mem);
+  ctx.owner = owner;
+  ctx.shm_name = shm_name;
+
+  if (owner) {
+    std::memset(ctx.block, 0, block_size);  // all zero: no gains -> no torque until a bridge sends a command
+    ctx.block->magic = kMagic;
+    ctx.block->version = kVersion;
+    ctx.block->max_robots = SIM_MAX_G1;
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);  // the lock works across processes
+    pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);      // and survives a crashed holder
+    for (int i = 0; i < SIM_MAX_G1; ++i) {
+      pthread_mutex_init(&ctx.block->slots[i].mutex, &attr);
+      ctx.block->slots[i].sensor.imu_quat[0] = 1.0;              // identity quaternion (w = 1)
+    }
+    pthread_mutexattr_destroy(&attr);
+  } else if (ctx.block->magic != kMagic || ctx.block->version != kVersion ||
+             ctx.block->max_robots != SIM_MAX_G1) {
+    std::cerr << "ERROR: sim shared memory is stale or a different version." << std::endl;
+    munmap(ctx.block, block_size);
+    close(ctx.fd);
+    ctx.block = nullptr;
+    ctx.fd = -1;
+    return false;
+  }
+  return true;
+}
+
+// Copy helpers: each one locks the robot's slot only while copying.
+inline bool writeSensor(int robot, const simSensorIPC& in) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  const uint64_t seq = slot.sensor.seq;
+  slot.sensor = in;
+  slot.sensor.seq = seq + 1;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+inline bool readSensor(int robot, simSensorIPC& out) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  out = slot.sensor;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+inline bool writeLowCmd(int robot, const simLowCmdIPC& in) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  const uint64_t seq = slot.lowcmd.seq;
+  slot.lowcmd = in;
+  slot.lowcmd.seq = seq + 1;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+inline bool readLowCmd(int robot, simLowCmdIPC& out) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  out = slot.lowcmd;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+inline bool writeJoystick(int robot, const simJoystickIPC& in) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  slot.joystick = in;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+inline bool readJoystick(int robot, simJoystickIPC& out) {
+  simRobotSlotIPC& slot = context().block->slots[robot];
+  if (!lockSlot(slot)) {
+    return false;
+  }
+  out = slot.joystick;
+  pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+// Detach this process from the block (the block itself stays).
+inline void closeSimDataIPC() {
+  IPCContext& ctx = context();
+  if (ctx.block == nullptr) {
+    return;
+  }
+  munmap(ctx.block, sizeof(simDataIPCBlock));
+  close(ctx.fd);
+  ctx = IPCContext();
+}
+
+// Delete the block's name from /dev/shm. shm_unlink is the Linux call for that,
+// like "rm" for a file; the memory itself is freed once no process uses it.
+// The simulator calls this before initSimDataIPC(true) and again when it exits.
+inline bool unlinkSimDataIPC(const std::string& shm_name = kDefaultShmName) {
+  if (shm_unlink(shm_name.c_str()) != 0 && errno != ENOENT) {  // ENOENT = it did not exist: fine
+    std::cerr << "ERROR: shm_unlink failed for " << shm_name << " errno=" << errno << std::endl;
+    return false;
+  }
+  return true;
+}
+
+}  // namespace ipc_sim_multi_g1
+
+#endif  // IPC_SIM_STRUCTS_MULTI_G1_HPP
