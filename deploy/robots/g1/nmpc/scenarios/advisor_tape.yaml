@@ -3,14 +3,15 @@
 # piece of tape per hand stops it lifting off or sliding (what made the untaped box fall while
 # walking). The tape is a soft weld stuck where the hand is at the grasp; it tears when its force
 # stays above limit_N for 10 ms, so it also acts as a fuse (a falling robot lets the box go).
-# The advisor's 0.56 x 0.40 x 0.10 m box (here 0.56 long to cover the hands), 1 kg, friction 0.8.
+# The lab's box: 0.59 x 0.385 x 0.165 m, 1.5 kg (friction 0.8 assumed). Its center sits 0.13 m
+# above the palm plane: the bottom edges rest on the 45 deg palms.
 # Format: see advisor.yaml.
 sim_grasp: tape
 palm_tilt_deg: 45
 squeeze_m: 0.0
 pregrasp_m: 0.04
 payload_estimate: box          # taped: box and hands move together, the box pose anchors the estimate
-sim_box: {half: [0.28, 0.20, 0.05], dz: 0.105, friction: 0.8}
+sim_box: {half: [0.295, 0.1925, 0.0825], dz: 0.13, friction: 0.8, mass: 1.5}   # the lab box
 sim_tape: {limit_N: 30, solref: [0.05, 1.0]}
 tsim: 30
 waypoints:

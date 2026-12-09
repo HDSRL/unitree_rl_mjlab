@@ -15,6 +15,7 @@
 #   palm_tilt_deg: optional, palms turned up-and-in by this angle about the fingers' axis
 #               (0 = facing each other, the NMPC's hand frame; 45 = cradle).
 # After editing, regenerate the MuJoCo scene: simulate/scripts/make_coop_scene.py <this file>
+sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 30
 waypoints:
   - [4.0, 0.0, 0.85, 45, 24]

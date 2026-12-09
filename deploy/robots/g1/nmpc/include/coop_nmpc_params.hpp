@@ -186,13 +186,14 @@ inline bool applyGraspLayout(CoopNMPCParams& P, const std::string& layout)
     if (layout == "advisor") return true;
     if (layout == "tape") {
         // Taped cradle box (advisor_tape.yaml): grasp points as g1_params.m, but the payload's
-        // collision pieces (Type II) sit at the box, 0.105 m above the palm plane (the payload
-        // frame), and are flattened ellipsoids, 0.215 m wide and 0.10 m tall: together they cover
-        // the whole 0.56 x 0.40 x 0.10 m box, corners included, without the 12 cm of extra height
-        // of the placeholder 0.17 m spheres (needed to pass over or under an obstacle).
-        for (int m = 0; m < 4; m++) P.a[m][2] = 0.105;
-        P.rhom = 0.215;
-        P.rhomV = 0.10;
+        // collision pieces (Type II) sit at the box, 0.13 m above the palm plane (the payload
+        // frame), and are flattened ellipsoids, 0.23 m wide and 0.15 m tall: together they cover
+        // the lab's 0.59 x 0.385 x 0.165 m box, corners included (any obstacle the barriers allow
+        // stays >= 4.7 cm from the box), without the extra height of 0.17 m spheres.
+        P.box[0] = 0.295; P.box[1] = 0.1925; P.box[2] = 0.0825;
+        for (int m = 0; m < 4; m++) P.a[m][2] = 0.13;
+        P.rhom = 0.23;
+        P.rhomV = 0.15;
         P.delII = 0.05;                   // 3 cm left only 0.2-0.6 cm over a post with the real robots
         return true;
     }

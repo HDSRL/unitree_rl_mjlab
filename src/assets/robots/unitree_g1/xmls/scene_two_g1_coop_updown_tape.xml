@@ -39,7 +39,7 @@
          (identity for G1 #1, Rz(180 deg) for G1 #2). -->
     <body name="payload" pos="0 0 0.85">
       <freejoint name="payload_free"/>
-      <geom name="payload_box" type="box" size="0.28 0.2 0.05" pos="0 0 0.105" mass="1.0" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
+      <geom name="payload_box" type="box" size="0.295 0.1925 0.0825" pos="0 0 0.13" mass="1.5" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
       <site name="grasp_site_1L" pos="-0.25  0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
       <site name="grasp_site_1R" pos="-0.25 -0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
       <site name="grasp_site_2L" pos=" 0.25 -0.20 0" euler="0 0 180" size="0.015" rgba="0.85 0.33 0.1 1"/>
@@ -49,9 +49,9 @@
     <!-- The scenario part (obstacles, reference path) is written by simulate/scripts/make_coop_scene.py
          into scene_two_g1_coop_<name>.xml. This template holds the advisor's scenario. -->
     <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->
-    <geom name="obstacle_1" type="cylinder" pos="0.000 1.000 0.460" size="0.100 0.460" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_1" type="cylinder" pos="0.000 1.000 0.450" size="0.100 0.450" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
     <geom name="obstacle_1_margin" type="cylinder" pos="0.000 1.000 0.001" size="0.400 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>
-    <geom name="obstacle_2" type="cylinder" pos="0.000 2.200 1.598" size="0.100 0.603" rgba="0.18 0.30 0.78 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_2" type="cylinder" pos="0.000 2.200 1.630" size="0.100 0.570" rgba="0.18 0.30 0.78 0.55" contype="0" conaffinity="0"/>
     <geom name="obstacle_2_margin" type="cylinder" pos="0.000 2.200 0.001" size="0.400 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>
     <geom name="path_0" type="sphere" pos="0.000 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
     <geom name="path_1" type="sphere" pos="0.000 0.200 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>

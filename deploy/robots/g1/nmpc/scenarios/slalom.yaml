@@ -1,6 +1,7 @@
 # Long slalom: 9 m straight ahead (no turn) around poles that stand almost on the path,
 # alternating left and right. The whole formation has to weave, robot B walking backward
 # the whole way. Format: see advisor.yaml.
+sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 74
 waypoints:
   - [9.0, 0.0, 0.85, 0, 66]   # peak 0.26 m/s: robot B walks backward at ~75% of its command

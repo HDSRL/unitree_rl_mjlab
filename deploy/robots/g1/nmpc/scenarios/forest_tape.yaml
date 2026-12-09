@@ -5,7 +5,7 @@ palm_tilt_deg: 45
 squeeze_m: 0.0
 pregrasp_m: 0.04
 payload_estimate: box
-sim_box: {half: [0.28, 0.20, 0.05], dz: 0.105, friction: 0.8}
+sim_box: {half: [0.295, 0.1925, 0.0825], dz: 0.13, friction: 0.8, mass: 1.5}   # the lab box
 sim_tape: {limit_N: 30, solref: [0.05, 1.0]}
 tsim: 80
 waypoints:

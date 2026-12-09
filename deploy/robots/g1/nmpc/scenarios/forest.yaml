@@ -1,5 +1,6 @@
 # Forest: 10 m through 14 pillars of different sizes, one of them almost on the path,
 # with a 20 deg turn of the box on the way. Format: see advisor.yaml.
+sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 80
 waypoints:
   - [10.0, 0.0, 0.85, -20, 72]   # peak 0.26 m/s

@@ -5,6 +5,7 @@
 # NMPC, so all of it is done by the arms, within the workspace ellipsoid (+-12 cm vertically).
 # Waypoints with 7 numbers: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s].
 # Format: see advisor.yaml.
+sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 66
 waypoints:
   - [0.8, 0.0, 0.91,   0,  0,  0,  7]   # walk 0.8 m, lift 6 cm

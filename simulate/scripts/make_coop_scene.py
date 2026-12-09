@@ -13,6 +13,8 @@ The obstacles are visual only (no collisions): they exist for the NMPC's barrier
 Optional scenario key sim_grasp (changes the sim only; the NMPC always assumes a rigid grasp):
   rigid     (default) full welds palm-to-box: the rigid grasp of the NMPC model
   position  welds without rotation (MuJoCo torquescale = 0): a ball joint at each grasp point
+            (rigid and position: optional sim_box {half, dz, mass} sets the welded box, which
+            collides with nothing; default = the advisor's 0.50 x 0.40 x 0.10 m, 1 kg box)
   rest      no welds: the box is held by the rubber dummy hands through contact and friction
             only (resting on palms turned up, pressed by palms on its sides); it can slide and
             fall. Uses the robot variant scene_g1_27dof_handcontact.xml (written here too), in
@@ -122,6 +124,13 @@ def main():
     xml = re.sub(r'<statistic [^>]*/>', f'<statistic center="{cx:.2f} {cy:.2f} 0.8" extent="{extent:.2f}"/>', xml, count=1)
     xml = xml.replace('<mujoco model="two_g1_coop">', f'<mujoco model="two_g1_coop_{name}">', 1)
     grasp = scen.get("sim_grasp", "rigid")
+    if grasp in ("rigid", "position") and scen.get("sim_box"):
+        box = scen["sim_box"]
+        hx, hy, hz = box["half"]
+        xml, k = re.subn(r'<geom name="payload_box"[^>]*/>',
+                         f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {box.get("dz", 0.0)}" '
+                         f'mass="{box.get("mass", 1.0)}" rgba="0.93 0.69 0.13 1" contype="0" conaffinity="0"/>', xml)
+        assert k == 1
     if grasp == "position":
         n = 0
         for h in ["1L", "1R", "2L", "2R"]:
@@ -136,8 +145,9 @@ def main():
         dz = box.get("dz", REST_BOX_DZ)
         # MuJoCo uses the larger friction of the two geoms in contact: hands 0.6, so this sets it if higher.
         fric = f'{box.get("friction", 0.6)} 0.005 0.0001'
+        mass = box.get("mass", 1.0)   # kg; the NMPC is kinematic, only the sim feels it
         xml, k = re.subn(r'<geom name="payload_box"[^>]*/>',
-                         f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {dz}" mass="1.0" '
+                         f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {dz}" mass="{mass}" '
                          f'rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="{fric}"/>', xml)
         assert k == 1
         xml, k = re.subn(r'\s*<weld name="grasp_[12][LR]"[^>]*/>', '', xml)

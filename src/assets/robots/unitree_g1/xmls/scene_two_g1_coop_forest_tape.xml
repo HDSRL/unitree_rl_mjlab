@@ -39,7 +39,7 @@
          (identity for G1 #1, Rz(180 deg) for G1 #2). -->
     <body name="payload" pos="0 0 0.85">
       <freejoint name="payload_free"/>
-      <geom name="payload_box" type="box" size="0.28 0.2 0.05" pos="0 0 0.105" mass="1.0" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
+      <geom name="payload_box" type="box" size="0.295 0.1925 0.0825" pos="0 0 0.13" mass="1.5" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
       <site name="grasp_site_1L" pos="-0.25  0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
       <site name="grasp_site_1R" pos="-0.25 -0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
       <site name="grasp_site_2L" pos=" 0.25 -0.20 0" euler="0 0 180" size="0.015" rgba="0.85 0.33 0.1 1"/>
