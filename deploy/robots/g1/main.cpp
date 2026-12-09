@@ -34,6 +34,9 @@ int main(int argc, char** argv)
 
     std::cout << " --- Unitree Robotics --- \n";
     std::cout << "     G1-29dof Controller \n";
+    if (!param::robot_name.empty()) {
+        std::cout << "     Robot: " << param::robot_name << "\n";
+    }
 
     // Unitree DDS Config
     unitree::robot::ChannelFactory::Instance()->Init(0, vm["network"].as<std::string>());

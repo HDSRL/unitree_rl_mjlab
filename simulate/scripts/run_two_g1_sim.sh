@@ -1,0 +1,44 @@
+#!/bin/bash
+# Simulator side in ONE terminal: namespaces, the two-robot simulator, one bridge per robot.
+# Then start one g1_ctrl per robot in two more terminals:  deploy/robots/g1/scripts/run_g1_ctrl.sh a  /  ... b
+# Run as yourself (NOT with sudo); it asks for the sudo password once.
+# Stop: close the simulator window, or Ctrl+C here. Both also stop the bridges.
+
+SIM_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # simulate/, wherever this script is called from
+BUILD_DIR="$SIM_DIR/build"
+LOG_DIR="$BUILD_DIR/logs_multi"
+SHM_FILE="/dev/shm/multi_g1_sim_data_ipc"      # where Linux shows the shared memory as a file
+mkdir -p "$LOG_DIR"
+
+sudo -v || exit 1                               # ask for the sudo password now, once
+sudo "$SIM_DIR/scripts/two_g1_netns.sh" up > /dev/null
+
+# trap: run cleanup() whenever this script exits (window closed, Ctrl+C, error).
+# Programs started with & in a script ignore Ctrl+C, so they must be stopped here.
+cleanup() {
+    echo "Stopping bridges and simulator..."
+    pkill -INT -u "$USER" -x g1_shm_bridge      # -x: exact program name, so it cannot match this script
+    kill "$SIM_PID" 2>/dev/null
+}
+trap cleanup EXIT
+
+# 1. Simulator. Remove a stale block first, then wait until the simulator has created the new one:
+#    a bridge that attached to the old block would read nothing, with no error.
+rm -f "$SHM_FILE"
+cd "$BUILD_DIR"
+./unitree_mujoco_multi &                        # & = run in the background, keep going
+SIM_PID=$!                                      # $! = process id of the last background program
+until [ -e "$SHM_FILE" ]; do sleep 0.1; done
+
+# 2. One bridge per robot, each in its own network namespace, output to a log file.
+#    One foreground sudo starts both and returns at once. setsid gives each bridge its own
+#    session with NO terminal: a sudo left running on this terminal switches it to raw mode,
+#    and then Ctrl+C never reaches this script.
+#    "..." (double quotes): $USER and $LOG_DIR are filled in HERE, as you, before sudo runs.
+sudo bash -c "
+  setsid ip netns exec g1a sudo -u $USER ./g1_shm_bridge 0 lo < /dev/null > $LOG_DIR/bridge_a.log 2>&1 &
+  setsid ip netns exec g1b sudo -u $USER ./g1_shm_bridge 1 lo < /dev/null > $LOG_DIR/bridge_b.log 2>&1 &
+"
+echo "Simulator and bridges running (bridge logs: $LOG_DIR)."
+echo "Now, in two more terminals:  deploy/robots/g1/scripts/run_g1_ctrl.sh a   and   deploy/robots/g1/scripts/run_g1_ctrl.sh b"
+wait "$SIM_PID"                                 # block here until the simulator window is closed

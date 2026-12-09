@@ -154,8 +154,13 @@ void State_RLBase::open_data_log()
 
         std::ostringstream filename;
         filename << "velocity_"
-                 << std::put_time(&local_time, "%Y-%m-%d_%H-%M-%S")
-                 << ".csv";
+                 << std::put_time(&local_time, "%Y-%m-%d_%H-%M-%S");
+        // Multi-robot runs: add the robot name. One gamepad switches both robots
+        // into Velocity in the same second, so the timestamp alone would collide.
+        if (!param::robot_name.empty()) {
+            filename << "_" << param::robot_name;
+        }
+        filename << ".csv";
 
         const auto csv_path = data_log_output_dir_ / filename.str();
         data_log_file_.open(csv_path);

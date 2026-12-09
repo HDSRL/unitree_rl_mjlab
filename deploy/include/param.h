@@ -44,6 +44,10 @@ inline std::filesystem::path proj_dir;
 inline std::filesystem::path config_dir;
 inline YAML::Node config;
 
+// Robot name for multi-robot runs ("a", "b"); empty for a single robot.
+// Set from --robot in helper(); added to log file names.
+inline std::string robot_name;
+
 inline std::filesystem::path get_bin_path() {
     std::vector<char> path(1024);
     ssize_t len = readlink("/proc/self/exe", &path[0], path.size());
@@ -130,6 +134,7 @@ inline po::variables_map helper(int argc, char** argv)
         ("version,v", "show version")
         ("log", "record log file")
         ("network,n", po::value<std::string>()->default_value(""), "dds network interface")
+        ("robot", po::value<std::string>()->default_value(""), "robot name for multi-robot runs (a, b); added to log file names")
         ;
 
     po::variables_map vm;
@@ -146,6 +151,7 @@ inline po::variables_map helper(int argc, char** argv)
         std::cout << "Version: " << VERSION << std::endl;
         exit(0);
     }
+    robot_name = vm["robot"].as<std::string>();
 
 #ifndef NDEBUG
     spdlog::set_level(spdlog::level::debug);
