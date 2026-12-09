@@ -6,8 +6,10 @@
 #include "FSMState.h"
 #include "isaaclab/envs/mdp/actions/joint_actions.h"
 #include "isaaclab/envs/mdp/terminations.h"
+#include <atomic>
 #include <cstdint>
 #include <chrono>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 class State_RLBase : public FSMState
@@ -57,6 +59,10 @@ public:
         policy_wake_late_over_1ms_count_ = 0;
         // reset safety counters
         safety_tau_over_count_ = 0;
+        // CoopNMPC: attach to the coordinator's shared memory, start with "stand still".
+        if (coop_enabled_) {
+            coop_enter();
+        }
         // Open the CSV before the policy thread begins producing samples.
         open_data_log();
         // Is the policy control enabled?
@@ -74,6 +80,10 @@ public:
             while (policy_thread_running)
             {
                 const auto work_start = clock::now();
+                // CoopNMPC: copy the coordinator's latest command into env before the step.
+                if (coop_enabled_) {
+                    coop_update();
+                }
                 env->step();
                 const auto after_env_step = clock::now();
 
@@ -151,6 +161,9 @@ public:
             policy_wake_late_over_1ms_count_);
         // The policy thread has stopped, so no more samples can be written.
         close_data_log();
+        if (coop_enabled_) {
+            coop_exit();
+        }
     }
 
 private:
@@ -193,6 +206,25 @@ private:
     std::vector<float> blend_start_q_;
     int blend_ticks_ = 0;
     int blend_total_ticks_ = 0;  // 0 = no blend
+
+    // CoopNMPC (config block "coop_nmpc"): the coordinator g1_coop_nmpc sends velocity and
+    // palm-pose commands through shared memory (IPC_coop_nmpc.hpp) instead of the gamepad.
+    bool coop_enabled_ = false;
+    int coop_robot_ = -1;                    // 0 = robot a, 1 = robot b (g1_ctrl --robot a|b)
+    double coop_cmd_timeout_s_ = 0.5;        // older command -> stand still, hands hold
+    float coop_approach_speed_ = 0.15f;      // hand glide limits while moving to the grasp [m/s]
+    float coop_approach_angular_speed_ = 0.5f;  // [rad/s]
+    float coop_run_speed_ = 0.5f;            // hand glide limits while the NMPC runs
+    float coop_run_angular_speed_ = 1.0f;
+    std::function<bool(const unitree::common::UnitreeJoystick&)> coop_go_check_;  // start button
+    std::atomic<bool> coop_go_pressed_{false};  // set by the FSM thread, read by the policy thread
+    double coop_next_attach_try_ = 0.0;      // retry attaching once per second
+    double coop_stale_since_ = -1.0;         // when the command went stale (-1 = fresh)
+    int coop_last_phase_ = -1;               // for log messages on phase changes
+    bool coop_was_fresh_ = false;
+    void coop_enter();     // policy thread not running yet
+    void coop_update();    // policy thread, before env->step()
+    void coop_exit();      // policy thread stopped
 
 };
 

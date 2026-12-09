@@ -7,7 +7,7 @@
 SIM_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # simulate/, wherever this script is called from
 BUILD_DIR="$SIM_DIR/build"
 LOG_DIR="$BUILD_DIR/logs_multi"
-SHM_FILE="/dev/shm/multi_g1_sim_data_ipc"      # where Linux shows the shared memory as a file
+SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v2"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
 mkdir -p "$LOG_DIR"
 
 sudo -v || exit 1                               # ask for the sudo password now, once
@@ -26,7 +26,8 @@ trap cleanup EXIT
 #    a bridge that attached to the old block would read nothing, with no error.
 rm -f "$SHM_FILE"
 cd "$BUILD_DIR"
-./unitree_mujoco_multi &                        # & = run in the background, keep going
+./unitree_mujoco_multi "$@" &                   # & = run in the background; "$@" = this script's arguments,
+                                                # e.g. -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop.xml
 SIM_PID=$!                                      # $! = process id of the last background program
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
 

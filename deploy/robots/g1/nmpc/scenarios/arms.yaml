@@ -1,0 +1,18 @@
+# Arms: the box is lifted, lowered, rolled and pitched, standing and while walking, so the
+# palm commands (the RL policy's hand targets) change all the time. Roll (about the robots'
+# common axis) moves each robot's left and right hands in opposite directions, up and down;
+# pitch moves robot A's hands up while robot B's go down. The pelvis height is constant in the
+# NMPC, so all of it is done by the arms, within the workspace ellipsoid (+-12 cm vertically).
+# Waypoints with 7 numbers: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s].
+# Format: see advisor.yaml.
+tsim: 66
+waypoints:
+  - [0.8, 0.0, 0.91,   0,  0,  0,  7]   # walk 0.8 m, lift 6 cm
+  - [0.8, 0.0, 0.91,  12,  0,  0,  5]   # standing: roll +12 deg
+  - [0.8, 0.0, 0.91, -12,  0,  0,  7]   # standing: roll to -12 deg
+  - [1.8, 0.0, 0.85,   0,  0,  0,  8]   # walk 1 m, back to level and 0.85 m
+  - [1.8, 0.0, 0.80,   0, 10,  0,  6]   # standing: pitch +10 deg, lower 5 cm
+  - [1.8, 0.0, 0.80,   0,-10,  0,  7]   # standing: pitch to -10 deg
+  - [3.0, 0.0, 0.90,  10,  0, 25, 10]   # walk 1.2 m while lifting, rolling and turning 25 deg
+  - [4.0, 0.0, 0.85,   0,  0,  0,  9]   # walk 1 m, everything back to level
+obstacles: []

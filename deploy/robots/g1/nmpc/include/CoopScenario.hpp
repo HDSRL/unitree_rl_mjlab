@@ -1,0 +1,61 @@
+#ifndef COOP_SCENARIO_HPP
+#define COOP_SCENARIO_HPP
+
+// A scenario for the cooperative NMPC: obstacles, payload reference and run length, read from
+// a YAML file in nmpc/scenarios/ (format: see advisor.yaml).
+//
+// Reference: the payload starts at po0, level, yaw 0, and visits the waypoints in order. Each
+// segment uses the advisor's profile (main_g1_coop_nmpc.m): straight line, quintic time scaling
+// s(tau) = 10 tau^3 - 15 tau^4 + 6 tau^5, angle ramps with the same timing, exact derivative as
+// feedforward. It stops (zero velocity) at every waypoint. Orientation: R = Rz(yaw) Ry(pitch)
+// Rx(roll) with each angle ramped; yaw-only waypoints give exactly the advisor's Rz(s yaw_f).
+//
+// Obstacles: any number. The NLP has COOP_NOBS_SLOTS slots; updateSlots() puts the obstacles
+// nearest to the payload in them. An obstacle keeps its slot while it stays among the nearest,
+// so the warm-start multipliers of the previous solve still belong to the same obstacle.
+
+#include <string>
+#include <vector>
+
+#include "coop_nmpc_params.hpp"
+
+class CoopScenario
+{
+private:
+    std::string name_;
+    double tsim_;
+    // Waypoints: x, y, z, roll, pitch, yaw [rad]; wp_[0] is the start (po0, level, yaw 0).
+    std::vector<std::vector<double>> wp_;
+    std::vector<double> segT_;         // duration of the segment that ends at wp_[i + 1] [s]
+    std::vector<double> segStart_;     // start time of each segment [s]
+    // Obstacles: x, y, z (height of the sphere center), radius.
+    std::vector<std::vector<double>> obs_;
+    int slot_[COOP_NOBS_SLOTS];        // obstacle in each slot (-1 = off)
+    int warnCooldown_;                 // steps until the "too many obstacles near" warning may repeat
+
+public:
+    // yamlFile: path of the scenario. po0: payload start (from coop_nmpc_params.hpp).
+    // Prints and exits on a missing file or a bad entry.
+    CoopScenario(const std::string& yamlFile, const double po0[3]);
+
+    const std::string& name() const { return name_; }
+    double tsim() const { return tsim_; }
+    double referenceDuration() const;   // time until the last waypoint is reached
+    const std::vector<std::vector<double>>& obstacles() const { return obs_; }
+
+    // Payload reference at time t: [po_d(3); vec(Ro_d)(9); uo_d(6)].
+    void reference(double t, double ref[COOP_NREF]) const;
+    // At t, t + Ts, ..., t + N Ts (18 x (N+1), column after column).
+    void referenceHorizon(double t, double Ts, int N, std::vector<double>& ref) const;
+
+    // Put the obstacles nearest to the formation in the slots and write the solver's obstacle
+    // parameters (COOP_NOBS_PAR per slot). "Nearest": to the closest of the payload and the two
+    // pelvises, all taken from the state x. Warns if a near obstacle got no slot.
+    void updateSlots(const double x[COOP_NX], std::vector<double>& obsPar);
+    void resetSlots();
+
+    // Obstacles as CSV (x,y,z,radius), for the plots.
+    void writeObstacleFile(const std::string& path) const;
+};
+
+#endif

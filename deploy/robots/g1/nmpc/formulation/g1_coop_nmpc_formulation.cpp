@@ -1,0 +1,428 @@
+// g1_coop_nmpc_formulation: builds the centralized kinematic CBF-NMPC of the advisor's
+// build_g1_nmpc.m with CasADi in C++, then writes and compiles two shared libraries:
+//
+//   g1_coop_nmpc_nlp.so    the NLP functions (cost, constraints, derivatives) that IPOPT
+//                          calls. The runtime class CoopNMPC loads it with
+//                          nlpsol("solver", "ipopt", "g1_coop_nmpc_nlp.so").
+//   g1_coop_nmpc_funcs.so  the model functions used outside the solver: Fd (plant model),
+//                          Hf (barriers), Gres (grasp residual), Cmd (pelvis-frame hand
+//                          commands) and nlp_bounds (lbg, ubg of the NLP).
+//
+// Same split as PayloadAware (multi_a1_payload_nmpccodegen.cpp): this program runs once,
+// offline; the controller only loads the .so files. Run it from deploy/robots/g1/build:
+//   ./g1_coop_nmpc_formulation
+// Each section below names the part of build_g1_nmpc.m it copies.
+
+#include <casadi/casadi.hpp>
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "coop_nmpc_params.hpp"
+
+using namespace casadi;
+
+// ---------------------------------------------------------------- helpers (end of build_g1_nmpc.m)
+
+// hat(w): the 3x3 matrix with hat(w) * v = w x v.
+static SX hat(const SX& w)
+{
+    SX S = SX::zeros(3, 3);
+    S(0, 1) = -w(2); S(0, 2) =  w(1);
+    S(1, 0) =  w(2); S(1, 2) = -w(0);
+    S(2, 0) = -w(1); S(2, 1) =  w(0);
+    return S;
+}
+
+// vee(S): the inverse of hat, for a skew-symmetric S.
+static SX vee(const SX& S)
+{
+    return SX::vertcat({S(2, 1), S(0, 2), S(1, 0)});
+}
+
+// Rotation about z by angle a (works for a symbol or a number).
+static SX Rz(const SX& a)
+{
+    SX R = SX::zeros(3, 3);
+    R(0, 0) = cos(a); R(0, 1) = -sin(a);
+    R(1, 0) = sin(a); R(1, 1) =  cos(a);
+    R(2, 2) = 1;
+    return R;
+}
+
+// Rodrigues formula with a smooth small-angle branch (no NaN gradients).
+// E = exp(hat(W)),  G = E - I - hat(W)
+// if_else evaluates BOTH branches, so the exact branch gets theta = 1 when theta is tiny.
+static void so3Exp(const SX& W, SX& E, SX& G)
+{
+    SX th2 = mtimes(W.T(), W);
+    SX small = th2 < 1e-8;
+    SX th = sqrt(if_else(small, 1, th2));
+    SX A = if_else(small, 1 - th2 / 6 + th2 * th2 / 120, sin(th) / th);
+    SX B = if_else(small, 0.5 - th2 / 24 + th2 * th2 / 720, (1 - cos(th)) / (th * th));
+    SX K = hat(W);
+    SX K2 = mtimes(K, K);
+    E = SX::eye(3) + A * K + B * K2;
+    G = (A - 1) * K + B * K2;
+}
+
+// The parts of the 66-state vector (unpack in build_g1_nmpc.m).
+struct StateParts
+{
+    SX b[2];    // base poses (x, y, psi)
+    SX pH[4];   // hand positions
+    SX RH[4];   // hand orientations (3x3)
+    SX po;      // payload position
+    SX Ro;      // payload orientation (3x3)
+};
+
+static StateParts unpack(const SX& x)
+{
+    StateParts S;
+    S.b[0] = x(Slice(0, 3));
+    S.b[1] = x(Slice(3, 6));
+    for (int h = 0; h < 4; h++) {
+        const int o = 6 + h * 12;
+        S.pH[h] = x(Slice(o, o + 3));
+        S.RH[h] = SX::reshape(x(Slice(o + 3, o + 12)), 3, 3);   // column-major, like MATLAB
+    }
+    S.po = x(Slice(54, 57));
+    S.Ro = SX::reshape(x(Slice(57, 66)), 3, 3);
+    return S;
+}
+
+// The 6 inputs of hand h: [linear velocity; spatial angular velocity] (hand_u).
+static SX handU(const SX& u, int h, const CoopNMPCParams& P)
+{
+    const int start = P.rob[h] * 15 + 3 + 6 * P.side[h];
+    return u(Slice(start, start + 6));
+}
+
+// The base inputs (vx, vy, wz) of robot i.
+static SX baseU(const SX& u, int i)
+{
+    return u(Slice(i * 15, i * 15 + 3));
+}
+
+// Pelvis position (x, y, zbar) and yaw rotation of robot i (pelvis in build_g1_nmpc.m).
+static void pelvis(const SX& b, double zbar, SX& pB, SX& RB)
+{
+    pB = SX::vertcat({b(0), b(1), zbar});
+    RB = Rz(b(2));
+}
+
+// Grasp orientation Q{h} as a constant matrix.
+static SX graspQ(const CoopNMPCParams& P, int h)
+{
+    return Rz(SX(P.Qyaw[h]));
+}
+
+static SX vec3(const double v[3])
+{
+    return SX::vertcat({v[0], v[1], v[2]});
+}
+
+int main()
+{
+    const CoopNMPCParams P = defaultCoopNMPCParams();
+    const int nx = COOP_NX;
+    const int nu = COOP_NU;
+    const int N = P.N;
+    const double Ts = P.Ts;
+
+    SX x = SX::sym("x", nx);
+    SX u = SX::sym("u", nu);
+    StateParts S = unpack(x);
+    SX uo = u(Slice(30, 36));
+    SX vo = uo(Slice(0, 3));
+    SX wo = uo(Slice(3, 6));
+
+    // ------------------------------------------------ 1) Constraint-consistent discrete-time model (29-33)
+    std::vector<SX> xnParts;
+    for (int i = 0; i < 2; i++) {
+        SX uB = baseU(u, i);
+        SX Bi = Rz(S.b[i](2));
+        xnParts.push_back(S.b[i] + Ts * mtimes(Bi, uB));                       // (29)
+    }
+    SX Ek, Gk;
+    so3Exp(Ts * wo, Ek, Gk);           // Ek = exp(Ts*wo^), Gk = Ek - I - Ts*wo^
+    SX pon = S.po + Ts * vo;                                                    // (30)
+    SX Ron = mtimes(Ek, S.Ro);                                                  // (31)
+    for (int h = 0; h < 4; h++) {
+        SX uh = handU(u, h, P);
+        SX Eh, Gh;
+        so3Exp(Ts * uh(Slice(3, 6)), Eh, Gh);
+        SX pn = S.pH[h] + Ts * uh(Slice(0, 3)) + mtimes(Gk, mtimes(S.Ro, vec3(P.r[h])));   // (33)
+        SX Rn = mtimes(Eh, S.RH[h]);                                                       // (32)
+        xnParts.push_back(pn);
+        xnParts.push_back(SX::reshape(Rn, 9, 1));
+    }
+    xnParts.push_back(pon);
+    xnParts.push_back(SX::reshape(Ron, 9, 1));
+    SX xn = SX::vertcat(xnParts);
+    Function Fd("Fd", {x, u}, {xn});
+
+    // ------------------------------------------------ 2) Grasp velocity equalities S*u_i = A_i(q_o)*u_o (9-10)
+    std::vector<SX> geqParts;
+    for (int h = 0; h < 4; h++) {
+        SX uh = handU(u, h, P);
+        SX Ar = mtimes(S.Ro, vec3(P.r[h]));
+        geqParts.push_back(uh(Slice(0, 3)) - (vo - mtimes(hat(Ar), wo)));
+        geqParts.push_back(uh(Slice(3, 6)) - wo);
+    }
+    SX geq = SX::vertcat(geqParts);
+    Function Geq("Geq", {x, u}, {geq});
+
+    // ------------------------------------------------ 3) Node-level grasp residual (monitored, not imposed)
+    std::vector<SX> gresParts;
+    for (int h = 0; h < 4; h++) {
+        SX Re = mtimes(mtimes(S.Ro, graspQ(P, h)).T(), S.RH[h]);
+        gresParts.push_back(S.pH[h] - S.po - mtimes(S.Ro, vec3(P.r[h])));
+        gresParts.push_back(0.5 * vee(Re - Re.T()));
+    }
+    Function Gres("Gres", {x}, {SX::vertcat(gresParts)});
+
+    // ------------------------------------------------ 4) Hand commands in the WBC (pelvis) frame (6)
+    std::vector<SX> cmdParts;
+    for (int h = 0; h < 4; h++) {
+        const int i = P.rob[h];
+        SX uB = baseU(u, i);
+        SX uh = handU(u, h, P);
+        SX pB, RB;
+        pelvis(S.b[i], P.zbar[i], pB, RB);
+        SX pBdot = mtimes(RB, SX::vertcat({uB(0), uB(1), 0}));
+        SX wB = SX::vertcat({0, 0, uB(2)});
+        SX xidot = mtimes(RB.T(), uh(Slice(0, 3)) - pBdot - mtimes(hat(wB), S.pH[h] - pB));
+        SX wrel = mtimes(RB.T(), uh(Slice(3, 6)) - wB);
+        cmdParts.push_back(xidot);
+        cmdParts.push_back(wrel);
+    }
+    SX cmd = SX::vertcat(cmdParts);
+    Function Cmd("Cmd", {x, u}, {cmd});
+
+    // ------------------------------------------------ 5) Barrier functions h(q), classes I..V
+    // The obstacles are parameters: K = COOP_NOBS_SLOTS slots of (x, y, z, radius, active).
+    // A slot that is off (active = 0) gives h = 1 at every node, so its CBF row
+    // (1 - beta) h_k - h_{k+1} = -beta <= 0 always holds and does nothing.
+    const int K = COOP_NOBS_SLOTS;
+    SX obsPar = SX::sym("obs", COOP_NOBS_PAR * K);
+    std::vector<SX> oPos(K), oRad(K), oAct(K);
+    for (int l = 0; l < K; l++) {
+        const int o = COOP_NOBS_PAR * l;
+        oPos[l] = obsPar(Slice(o, o + 3));
+        oRad[l] = obsPar(o + 3);
+        oAct[l] = obsPar(o + 4);
+    }
+    // h for an obstacle slot: act * (d'd - rad^2) + (1 - act) * 1
+    auto slotBarrier = [](const SX& d, const SX& rad, const SX& act) {
+        return act * (mtimes(d.T(), d) - rad * rad) + (1 - act);
+    };
+    std::vector<SX> hv;
+    std::vector<double> beta;
+    std::vector<double> cls;
+    // Type I: hand-torso
+    for (int h = 0; h < 4; h++) {
+        const int i = P.rob[h];
+        SX pB, RB;
+        pelvis(S.b[i], P.zbar[i], pB, RB);
+        SX d = S.pH[h] - (pB + mtimes(RB, vec3(P.torsoOff)));
+        const double rad = P.rhoH + P.rhoT + P.delI;
+        hv.push_back(mtimes(d.T(), d) - rad * rad);
+        beta.push_back(P.beta[0]); cls.push_back(1);
+    }
+    // Type II: payload-obstacle
+    for (int l = 0; l < K; l++) {
+        for (int m = 0; m < COOP_NPAYSPH; m++) {
+            SX d = S.po + mtimes(S.Ro, vec3(P.a[m])) - oPos[l];
+            hv.push_back(slotBarrier(d, P.rhom + oRad[l] + P.delII, oAct[l]));
+            beta.push_back(P.beta[1]); cls.push_back(2);
+        }
+    }
+    // Type III: hand-obstacle
+    for (int h = 0; h < 4; h++) {
+        for (int l = 0; l < K; l++) {
+            SX d = S.pH[h] - oPos[l];
+            hv.push_back(slotBarrier(d, P.rhoH + oRad[l] + P.delIII, oAct[l]));
+            beta.push_back(P.beta[2]); cls.push_back(3);
+        }
+    }
+    // Type IV: hand workspace ellipsoid (pelvis frame)
+    SX Pws = SX::zeros(3, 3);
+    for (int k = 0; k < 3; k++) Pws(k, k) = 1.0 / (P.wsAxes[k] * P.wsAxes[k]);
+    for (int h = 0; h < 4; h++) {
+        const int i = P.rob[h];
+        SX pB, RB;
+        pelvis(S.b[i], P.zbar[i], pB, RB);
+        SX e = mtimes(RB.T(), S.pH[h] - pB) - vec3(P.xibar[h]);
+        hv.push_back(1 - mtimes(mtimes(e.T(), Pws), e));
+        beta.push_back(P.beta[3]); cls.push_back(4);
+    }
+    // Type V (extra): base-obstacle (vertical cylinders) and base-base
+    if (P.useBaseCbf) {
+        for (int i = 0; i < 2; i++) {
+            for (int l = 0; l < K; l++) {
+                SX d = S.b[i](Slice(0, 2)) - oPos[l](Slice(0, 2));
+                hv.push_back(slotBarrier(d, P.rhoB + oRad[l] + P.delV, oAct[l]));
+                beta.push_back(P.beta[4]); cls.push_back(5);
+            }
+        }
+        SX d = S.b[0](Slice(0, 2)) - S.b[1](Slice(0, 2));
+        const double rad = 2 * P.rhoB + P.delV;
+        hv.push_back(mtimes(d.T(), d) - rad * rad);
+        beta.push_back(P.beta[4]); cls.push_back(5);
+    }
+    SX hvec = SX::vertcat(hv);
+    Function Hf("Hf", {x, obsPar}, {hvec});
+    const int nh = static_cast<int>(beta.size());
+
+    // ------------------------------------------------ 6) Stage and terminal costs (25-26, 36)
+    SX ref = SX::sym("ref", COOP_NREF);    // [po_d(3); vec(Ro_d)(9); uo_d(6)]
+    SX pod = ref(Slice(0, 3));
+    SX Rod = SX::reshape(ref(Slice(3, 12)), 3, 3);
+    SX uod = ref(Slice(12, 18));
+    SX Re = mtimes(Rod.T(), S.Ro);
+    SX eo = SX::vertcat({S.po - pod, 0.5 * vee(Re - Re.T())});   // smooth Log approximation
+    SX lx = 0;
+    for (int k = 0; k < 6; k++) lx += P.Qo[k] * eo(k) * eo(k);
+    SX du_o = uo - uod;
+    SX lu = P.Wo * mtimes(du_o.T(), du_o);
+    for (int h = 0; h < 4; h++) {
+        const int i = P.rob[h];
+        SX pB, RB;
+        pelvis(S.b[i], P.zbar[i], pB, RB);
+        SX Rrel = mtimes(RB.T(), S.RH[h]);                     // Rbar{h} = eye(3)
+        SX eh = SX::vertcat({mtimes(RB.T(), S.pH[h] - pB) - vec3(P.xibar[h]), 0.5 * vee(Rrel - Rrel.T())});
+        for (int k = 0; k < 6; k++) lx += P.Qh[k] * eh(k) * eh(k);
+    }
+    for (int i = 0; i < 2; i++) {
+        SX ui = u(Slice(i * 15, i * 15 + 15));
+        for (int k = 0; k < 3; k++) lu += P.WB[k] * ui(k) * ui(k);              // blkdiag(WB, WH, WH)
+        for (int k = 3; k < 15; k++) lu += P.WH * ui(k) * ui(k);
+    }
+    Function Lx("Lx", {x, ref}, {lx});
+    Function Lu("Lu", {x, u, ref}, {lu});
+
+    // ------------------------------------------------ 7) NLP (36-37), multiple shooting
+    // Decision vector z = [vec(X); vec(U)], X is 66 x (N+1), U is 36 x N (same order as Opti).
+    // Parameter vector p = [x0 (66); uprev (36); vec(REF) (18 x (N+1)); obstacle slots (5 K)].
+    SX X = SX::sym("X", nx, N + 1);
+    SX U = SX::sym("U", nu, N);
+    SX x0 = SX::sym("x0", nx);
+    SX uprev = SX::sym("uprev", nu);
+    SX REF = SX::sym("REF", COOP_NREF, N + 1);
+    SX OBS = SX::sym("OBS", COOP_NOBS_PAR * K);   // the same obstacles at every node (they do not move)
+
+    // Weights on input changes: [base 3, hands 12] per robot, then payload 6.
+    std::vector<double> wdu;
+    for (int i = 0; i < 2; i++) {
+        for (int k = 0; k < 3; k++) wdu.push_back(P.wduBase);
+        for (int k = 0; k < 12; k++) wdu.push_back(P.wduHand);
+    }
+    for (int k = 0; k < 6; k++) wdu.push_back(P.wduPayload);
+
+    // Box-bounded inputs: base 1 (0:3), base 2 (15:18), payload (30:36).
+    std::vector<int> idxB = {0, 1, 2, 15, 16, 17, 30, 31, 32, 33, 34, 35};
+    std::vector<double> lbB, ubB;
+    for (int k = 0; k < 3; k++) { lbB.push_back(P.uB_lb[k]); ubB.push_back(P.uB_ub[k]); }
+    for (int k = 0; k < 3; k++) { lbB.push_back(P.uB_lb[k]); ubB.push_back(P.uB_ub[k]); }
+    for (int k = 0; k < 6; k++) { lbB.push_back(-P.uo_max[k]); ubB.push_back(P.uo_max[k]); }
+
+    const double inf = std::numeric_limits<double>::infinity();
+    SX J = 0;
+    std::vector<SX> g;
+    std::vector<double> lbg, ubg;
+
+    // X(:,1) == x0
+    g.push_back(X(Slice(), 0) - x0);
+    for (int k = 0; k < nx; k++) { lbg.push_back(0); ubg.push_back(0); }
+
+    for (int k = 0; k < N; k++) {
+        SX xk = X(Slice(), k);
+        SX uk = U(Slice(), k);
+        SX du = (k == 0) ? SX(uk - uprev) : SX(uk - U(Slice(), k - 1));
+        SX duCost = 0;
+        for (int j = 0; j < nu; j++) duCost += wdu[j] * du(j) * du(j);
+        SX refk = REF(Slice(), k);
+        J += Ts * (Lx(std::vector<SX>{xk, refk})[0] + Lu(std::vector<SX>{xk, uk, refk})[0] + duCost);
+
+        // model (grasp-consistent)
+        g.push_back(X(Slice(), k + 1) - Fd(std::vector<SX>{xk, uk})[0]);
+        for (int j = 0; j < nx; j++) { lbg.push_back(0); ubg.push_back(0); }
+        // S u_i = A_i(q_o) u_o
+        g.push_back(Geq(std::vector<SX>{xk, uk})[0]);
+        for (int j = 0; j < 24; j++) { lbg.push_back(0); ubg.push_back(0); }
+        // U_i (base), U_o
+        std::vector<SX> ub;
+        for (int j : idxB) ub.push_back(uk(j));
+        g.push_back(SX::vertcat(ub));
+        for (size_t j = 0; j < idxB.size(); j++) { lbg.push_back(lbB[j]); ubg.push_back(ubB[j]); }
+        // U_i (hands, WBC frame)
+        g.push_back(Cmd(std::vector<SX>{xk, uk})[0]);
+        for (int h = 0; h < 4; h++) {
+            for (int j = 0; j < 6; j++) { lbg.push_back(-P.cmd_max[j]); ubg.push_back(P.cmd_max[j]); }
+        }
+        // discrete CBF: h(x_{k+1}) >= (1 - beta) .* h(x_k), written as (1 - beta) .* h(x_k) - h(x_{k+1}) <= 0
+        SX hk = Hf(std::vector<SX>{xk, OBS})[0];
+        SX hk1 = Hf(std::vector<SX>{X(Slice(), k + 1), OBS})[0];
+        SX cbf = SX::zeros(nh, 1);
+        for (int j = 0; j < nh; j++) cbf(j) = (1 - beta[j]) * hk(j) - hk1(j);
+        g.push_back(cbf);
+        for (int j = 0; j < nh; j++) { lbg.push_back(-inf); ubg.push_back(0); }
+    }
+    J += P.wT * Lx(std::vector<SX>{X(Slice(), N), REF(Slice(), N)})[0];
+
+    SX z = SX::vertcat({SX::reshape(X, nx * (N + 1), 1), SX::reshape(U, nu * N, 1)});
+    SX p = SX::vertcat({x0, uprev, SX::reshape(REF, COOP_NREF * (N + 1), 1), OBS});
+    SX gAll = SX::vertcat(g);
+    SXDict nlp = {{"x", z}, {"f", J}, {"g", gAll}, {"p", p}};
+
+    std::cout << "NLP: " << z.size1() << " variables, " << gAll.size1() << " constraints, "
+              << nh << " barriers per node, " << p.size1() << " parameters" << std::endl;
+
+    Dict opts;
+    opts["print_time"] = false;
+    opts["ipopt.print_level"] = 0;
+    opts["ipopt.sb"] = "yes";
+    Function solver = nlpsol("solver", "ipopt", nlp, opts);
+
+    // ------------------------------------------------ code generation
+    // 1. NLP functions for IPOPT (cost, constraints, gradient, Jacobian, Hessian).
+    const std::string nlpName = "g1_coop_nmpc_nlp";
+    solver.generate_dependencies(nlpName + ".c");
+
+    // 2. Model functions used by the controller outside the solver, and the NLP bounds.
+    Function nlpBounds("nlp_bounds", std::vector<SX>{}, {SX(DM(lbg)), SX(DM(ubg))},
+                       std::vector<std::string>{}, {"lbg", "ubg"});
+    Function barrierClass("barrier_class", std::vector<SX>{}, {SX(DM(cls))},
+                          std::vector<std::string>{}, {"cls"});
+    const std::string funcName = "g1_coop_nmpc_funcs";
+    Dict cgOpts;
+    cgOpts["with_header"] = false;
+    CodeGenerator cg(funcName + ".c", cgOpts);
+    cg.add(Fd);
+    cg.add(Hf);
+    cg.add(Gres);
+    cg.add(Cmd);
+    cg.add(Geq);
+    cg.add(nlpBounds);
+    cg.add(barrierClass);
+    cg.generate();
+
+    // 3. Compile both into shared libraries (-O3, position independent).
+    for (const std::string& name : {nlpName, funcName}) {
+        const std::string command = "gcc -fPIC -shared -O3 " + name + ".c -o " + name + ".so -lm";
+        std::cout << command << std::endl;
+        const auto t0 = std::chrono::steady_clock::now();
+        if (std::system(command.c_str()) != 0) {
+            std::cerr << "Compilation of " << name << ".c failed" << std::endl;
+            exit(1);
+        }
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::cout << "  compiled in " << sec << " s" << std::endl;
+    }
+    std::cout << "Wrote " << nlpName << ".so and " << funcName << ".so" << std::endl;
+    return 0;
+}

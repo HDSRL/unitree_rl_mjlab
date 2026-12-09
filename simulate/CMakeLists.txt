@@ -61,3 +61,6 @@ add_executable(g1_shm_bridge src/g1_shm_bridge.cc)
 
 # Two-robot simulator (additive): physics + viewer, robots exchanged through shared memory.
 add_executable(unitree_mujoco_multi ${SIM_SRC} src/main_multi.cc)
+
+# Scripted buttons and elastic bands for the two-robot simulator (tests without a gamepad).
+add_executable(sim_test_input src/sim_test_input.cc)

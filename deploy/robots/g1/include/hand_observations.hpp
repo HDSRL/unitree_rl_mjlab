@@ -72,19 +72,27 @@ REGISTER_OBSERVATION(hand_pose_command)
     // 2. A held button picks a preset goal: position and orientation together, so
     //    the pair stays feasible. Use .pressed: .on_pressed lasts one LowState
     //    message (~2 ms) and this function runs every 20 ms.
+    //    CoopNMPC (env->external_cmd): the coordinator sets the goal, buttons are ignored.
+    //    An empty external goal means "no command": keep the current goal.
     auto & joy = *env->robot->data.joystick;
     std::string preset = "";
-    if (joy.up.pressed)    preset = "up";
-    if (joy.down.pressed)  preset = "down";
-    if (joy.left.pressed)  preset = "left";
-    if (joy.right.pressed) preset = "right";
+    if (!env->external_cmd) {
+        if (joy.up.pressed)    preset = "up";
+        if (joy.down.pressed)  preset = "down";
+        if (joy.left.pressed)  preset = "left";
+        if (joy.right.pressed) preset = "right";
+    }
     if (preset != "") {
         env->hand_goal = params["presets"][preset]["pos"].as<std::vector<float>>();
         env->hand_goal_quat = params["presets"][preset]["quat"].as<std::vector<float>>();
     }
-    if (joy.Y.pressed) {  // Y: back to the default palms
+    if (!env->external_cmd && joy.Y.pressed) {  // Y: back to the default palms
         env->hand_goal = params["default"].as<std::vector<float>>();
         env->hand_goal_quat = params["default_quat"].as<std::vector<float>>();
+    }
+    if (env->external_cmd && env->external_hand_goal.size() == 6 && env->external_hand_goal_quat.size() == 8) {
+        env->hand_goal = env->external_hand_goal;
+        env->hand_goal_quat = env->external_hand_goal_quat;
     }
 
     // 3. Clamp the goal positions to the training workspace box.
@@ -96,7 +104,9 @@ REGISTER_OBSERVATION(hand_pose_command)
 
     // 4. Glide each hand along a straight line toward its goal. The speed limit
     //    applies to the hand's 3D distance (as in training), not to each axis.
-    const float step = params["max_speed"].as<float>() * env->step_dt;
+    //    CoopNMPC uses its own limits (set in config.yaml, coop_nmpc block).
+    const float maxSpeed = env->external_cmd ? env->external_hand_max_speed : params["max_speed"].as<float>();
+    const float step = maxSpeed * env->step_dt;
     for (size_t h = 0; h < 2; h++) {
         float delta[3];
         float dist_sq = 0.0f;
@@ -113,7 +123,9 @@ REGISTER_OBSERVATION(hand_pose_command)
 
     // 5. Rotate each hand's target toward its goal orientation, at most
     //    max_angular_speed radians per second.
-    const float max_angle = params["max_angular_speed"].as<float>() * env->step_dt;
+    const float maxAngularSpeed = env->external_cmd ? env->external_hand_max_angular_speed
+                                                    : params["max_angular_speed"].as<float>();
+    const float max_angle = maxAngularSpeed * env->step_dt;
     for (int h = 0; h < 2; h++) {
         Eigen::Quaternionf target = readQuat(env->hand_target_quat, 4 * h);
         Eigen::Quaternionf goal = readQuat(env->hand_goal_quat, 4 * h);

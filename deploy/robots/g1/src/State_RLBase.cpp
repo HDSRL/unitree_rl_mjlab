@@ -3,6 +3,7 @@
 #include "isaaclab/envs/mdp/observations/observations.h"
 #include "hand_observations.hpp"
 #include "isaaclab/envs/mdp/actions/joint_actions.h"
+#include "IPC_coop_nmpc.hpp"
 #include <unordered_map>
 #include <stdexcept>
 #include <ctime>
@@ -106,6 +107,31 @@ State_RLBase::State_RLBase(int state_mode, std::string state_string)
     }
     spdlog::info("Entry blend: {} ms", blend_total_ticks_);
 
+    // CoopNMPC: velocity and palm commands from the coordinator (g1_coop_nmpc) through
+    // shared memory instead of the gamepad. Only states with a coop_nmpc block use it.
+    const auto coop_cfg = cfg["coop_nmpc"];
+    if (coop_cfg && coop_cfg["enabled"].as<bool>()) {
+        coop_enabled_ = true;
+        coop_cmd_timeout_s_ = coop_cfg["cmd_timeout_s"].as<double>();
+        coop_approach_speed_ = coop_cfg["approach_hand_speed"].as<float>();
+        coop_approach_angular_speed_ = coop_cfg["approach_hand_angular_speed"].as<float>();
+        coop_run_speed_ = coop_cfg["run_hand_speed"].as<float>();
+        coop_run_angular_speed_ = coop_cfg["run_hand_angular_speed"].as<float>();
+        // Same button language as the FSM transitions, e.g. "RB + A.on_pressed".
+        unitree::common::dsl::Parser parser(coop_cfg["go_button"].as<std::string>());
+        auto ast = parser.Parse();
+        coop_go_check_ = unitree::common::dsl::Compile(*ast);
+        if (param::robot_name == "a") {
+            coop_robot_ = 0;
+        } else if (param::robot_name == "b") {
+            coop_robot_ = 1;
+        } else {
+            spdlog::warn("{}: needs g1_ctrl --robot a|b; without it this state only stands still", state_string);
+        }
+        spdlog::info("{}: commands from g1_coop_nmpc (robot slot {}), start button '{}'",
+                     state_string, coop_robot_, coop_cfg["go_button"].as<std::string>());
+    }
+
     this->registered_checks.emplace_back(
         std::make_pair(
             [&]()->bool{ return isaaclab::mdp::bad_orientation(env.get(), 1.0); },
@@ -116,6 +142,14 @@ State_RLBase::State_RLBase(int state_mode, std::string state_string)
 
 void State_RLBase::run()
 {
+    // CoopNMPC start button. .on_pressed lasts one 1 kHz tick, so check it here (FSM thread);
+    // the policy thread passes it on to the coordinator.
+    if (coop_enabled_ && coop_go_check_ && coop_go_check_(lowstate->joystick)) {
+        if (!coop_go_pressed_) {
+            spdlog::info("CoopNMPC: start pressed");
+        }
+        coop_go_pressed_ = true;
+    }
     if(!policy_control_enabled_) {
         return;
     }
@@ -153,7 +187,8 @@ void State_RLBase::open_data_log()
         localtime_r(&time_value, &local_time);
 
         std::ostringstream filename;
-        filename << "velocity_"
+        // CoopNMPC logs get their own prefix so they are easy to find.
+        filename << (coop_enabled_ ? "coop_" : "velocity_")
                  << std::put_time(&local_time, "%Y-%m-%d_%H-%M-%S");
         // Multi-robot runs: add the robot name. One gamepad switches both robots
         // into Velocity in the same second, so the timestamp alone would collide.
@@ -301,18 +336,28 @@ void State_RLBase::write_data_log_sample()
     // observations.h, using the exact joystick snapshot recorded above.
     const auto ranges = env->cfg["commands"]["base_velocity"]["ranges"];
 
+    // Raw command before the clamp: the sticks, or in CoopNMPC the coordinator's command.
+    float raw_vx = joystick_ly;
+    float raw_vy = -joystick_lx;
+    float raw_wz = -joystick_rx;
+    if (env->external_cmd) {
+        raw_vx = env->external_vel[0];
+        raw_vy = env->external_vel[1];
+        raw_wz = env->external_vel[2];
+    }
+
     const float command_vx = std::clamp(
-        joystick_ly,
+        raw_vx,
         ranges["lin_vel_x"][0].as<float>(),
         ranges["lin_vel_x"][1].as<float>());
 
     const float command_vy = std::clamp(
-        -joystick_lx,
+        raw_vy,
         ranges["lin_vel_y"][0].as<float>(),
         ranges["lin_vel_y"][1].as<float>());
 
     const float command_yaw_rate = std::clamp(
-        -joystick_rx,
+        raw_wz,
         ranges["ang_vel_z"][0].as<float>(),
         ranges["ang_vel_z"][1].as<float>());
 
@@ -436,4 +481,123 @@ bool State_RLBase::safety_limits_exceeded()
         return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------- CoopNMPC
+
+void State_RLBase::coop_enter()
+{
+    // Start with "no command": stand still, hands keep the policy's default goal.
+    env->external_cmd = true;
+    env->external_vel = {0.0f, 0.0f, 0.0f};
+    env->external_hand_goal.clear();
+    env->external_hand_goal_quat.clear();
+    env->external_hand_max_speed = coop_approach_speed_;
+    env->external_hand_max_angular_speed = coop_approach_angular_speed_;
+    coop_go_pressed_ = false;
+    coop_last_phase_ = -1;
+    coop_was_fresh_ = false;
+    coop_stale_since_ = -1.0;
+    coop_next_attach_try_ = 0.0;
+    if (coop_robot_ < 0) {
+        spdlog::error("CoopNMPC: no robot slot (start g1_ctrl with --robot a or b): standing still");
+        return;
+    }
+    // Attach anew on every entry: a restarted coordinator makes a new block.
+    ipc_coop_nmpc::closeCoopIPC();
+    if (!ipc_coop_nmpc::initCoopIPC(false)) {
+        spdlog::warn("CoopNMPC: coordinator g1_coop_nmpc is not running: standing still until it is");
+    }
+}
+
+void State_RLBase::coop_update()
+{
+    const double now = ipc_coop_nmpc::coopNow();
+    if (coop_robot_ < 0) {
+        return;   // zero command from coop_enter()
+    }
+
+    // 1. Attach if needed, at most once per second.
+    if (!ipc_coop_nmpc::attached()) {
+        env->external_vel = {0.0f, 0.0f, 0.0f};
+        env->external_hand_goal.clear();
+        env->external_hand_goal_quat.clear();
+        if (now < coop_next_attach_try_) {
+            return;
+        }
+        coop_next_attach_try_ = now + 1.0;
+        if (!ipc_coop_nmpc::initCoopIPC(false)) {
+            return;
+        }
+        spdlog::info("CoopNMPC: attached to the coordinator");
+    }
+
+    // 2. Tell the coordinator this robot is in CoopNMPC (and whether start was pressed).
+    coopStatusIPC status{};
+    status.in_coop_state = 1;
+    status.go_request = coop_go_pressed_ ? 1 : 0;
+    status.stamp = now;
+    ipc_coop_nmpc::writeStatus(coop_robot_, status);
+
+    // 3. This robot's command, used only while fresh.
+    coopCommandIPC cmd{};
+    ipc_coop_nmpc::readCommand(coop_robot_, cmd);
+    const bool fresh = cmd.seq > 0 && (now - cmd.stamp) < coop_cmd_timeout_s_;
+    if (!fresh || cmd.phase == COOP_PHASE_WAIT) {
+        // Stand still; an empty hand goal keeps the current one.
+        env->external_vel = {0.0f, 0.0f, 0.0f};
+        env->external_hand_goal.clear();
+        env->external_hand_goal_quat.clear();
+        if (!fresh) {
+            if (coop_was_fresh_) {
+                spdlog::warn("CoopNMPC: coordinator command is {:.2f} s old: standing still", now - cmd.stamp);
+                coop_was_fresh_ = false;
+            }
+            // No news for 2 s: the coordinator may have restarted with a new block. Re-attach.
+            if (coop_stale_since_ < 0.0) {
+                coop_stale_since_ = now;
+            } else if (now - coop_stale_since_ > 2.0) {
+                ipc_coop_nmpc::closeCoopIPC();
+                coop_stale_since_ = -1.0;
+            }
+        }
+        return;
+    }
+    coop_stale_since_ = -1.0;
+    coop_was_fresh_ = true;
+    if (cmd.phase != coop_last_phase_) {
+        const char* names[] = {"WAIT", "APPROACH", "RUN", "DONE"};
+        spdlog::info("CoopNMPC: phase {}", (cmd.phase >= 0 && cmd.phase <= 3) ? names[cmd.phase] : "?");
+        coop_last_phase_ = cmd.phase;
+    }
+
+    // 4. Copy the command into env; the observations read it in env->step().
+    for (int i = 0; i < 3; i++) {
+        env->external_vel[i] = static_cast<float>(cmd.vel[i]);
+    }
+    env->external_hand_goal.assign(cmd.hand_pos, cmd.hand_pos + 6);     // double -> float
+    env->external_hand_goal_quat.assign(cmd.hand_quat, cmd.hand_quat + 8);
+    if (cmd.phase == COOP_PHASE_APPROACH) {
+        env->external_hand_max_speed = coop_approach_speed_;
+        env->external_hand_max_angular_speed = coop_approach_angular_speed_;
+    } else {
+        env->external_hand_max_speed = coop_run_speed_;
+        env->external_hand_max_angular_speed = coop_run_angular_speed_;
+    }
+}
+
+void State_RLBase::coop_exit()
+{
+    // Tell the coordinator this robot left CoopNMPC: it stops the other robot too.
+    if (ipc_coop_nmpc::attached() && coop_robot_ >= 0) {
+        coopStatusIPC status{};
+        status.in_coop_state = 0;
+        status.stamp = ipc_coop_nmpc::coopNow();
+        ipc_coop_nmpc::writeStatus(coop_robot_, status);
+    }
+    ipc_coop_nmpc::closeCoopIPC();
+    env->external_cmd = false;
+    env->external_vel = {0.0f, 0.0f, 0.0f};
+    env->external_hand_goal.clear();
+    env->external_hand_goal_quat.clear();
 }

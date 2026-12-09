@@ -79,3 +79,21 @@ add_executable(test_hand_math tests/test_hand_math.cpp)
 
 # Step-3 check for hand_pose_error. Run it from build/: ./test_hand_pose_error
 add_executable(test_hand_pose_error tests/test_hand_pose_error.cpp)
+
+# ---------------------------------------------------------------------------
+# Cooperative NMPC: two G1s carrying one box (advisor's centralized kinematic CBF-NMPC).
+# Only these two programs use CasADi; g1_ctrl does not link it.
+#   g1_coop_nmpc_formulation: builds the NLP and writes g1_coop_nmpc_nlp.so + g1_coop_nmpc_funcs.so
+#   g1_coop_nmpc:             the coordinator, loads those .so files and runs the NMPC loop
+find_package(casadi REQUIRED)
+
+add_executable(g1_coop_nmpc_formulation nmpc/formulation/g1_coop_nmpc_formulation.cpp)
+target_include_directories(g1_coop_nmpc_formulation PRIVATE nmpc/include)
+target_link_libraries(g1_coop_nmpc_formulation casadi)
+
+add_executable(g1_coop_nmpc nmpc/g1_coop_nmpc.cpp nmpc/src/CoopNMPC.cpp nmpc/src/CoopScenario.cpp)
+target_include_directories(g1_coop_nmpc PRIVATE nmpc/include ${PROJECT_SOURCE_DIR}/../../../simulate/src)
+target_link_libraries(g1_coop_nmpc casadi)
+# Logs go to deploy/robots/g1/log/coop_nmpc wherever the program is started from.
+target_compile_definitions(g1_coop_nmpc PRIVATE LOG_DIR="${PROJECT_SOURCE_DIR}/log"
+                                               SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios")

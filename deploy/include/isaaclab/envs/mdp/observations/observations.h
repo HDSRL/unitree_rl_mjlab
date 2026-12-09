@@ -115,9 +115,18 @@ REGISTER_OBSERVATION(velocity_commands)
 
     const auto cfg = env->cfg["commands"]["base_velocity"]["ranges"];
 
-    obs[0] = std::clamp(joystick->ly(), cfg["lin_vel_x"][0].as<float>(), cfg["lin_vel_x"][1].as<float>());
-    obs[1] = std::clamp(-joystick->lx(), cfg["lin_vel_y"][0].as<float>(), cfg["lin_vel_y"][1].as<float>());
-    obs[2] = std::clamp(-joystick->rx(), cfg["ang_vel_z"][0].as<float>(), cfg["ang_vel_z"][1].as<float>());
+    // CoopNMPC: the coordinator's command replaces the sticks (same clamp to the trained ranges).
+    float vx = joystick->ly();
+    float vy = -joystick->lx();
+    float wz = -joystick->rx();
+    if (env->external_cmd) {
+        vx = env->external_vel[0];
+        vy = env->external_vel[1];
+        wz = env->external_vel[2];
+    }
+    obs[0] = std::clamp(vx, cfg["lin_vel_x"][0].as<float>(), cfg["lin_vel_x"][1].as<float>());
+    obs[1] = std::clamp(vy, cfg["lin_vel_y"][0].as<float>(), cfg["lin_vel_y"][1].as<float>());
+    obs[2] = std::clamp(wz, cfg["ang_vel_z"][0].as<float>(), cfg["ang_vel_z"][1].as<float>());
 
     return obs;
 }

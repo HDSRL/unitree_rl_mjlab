@@ -350,6 +350,22 @@ namespace
     }
     mj_step(m, d);
     multi_io->writeSensors(d);
+    // [coop] ground-truth poses for g1_coop_nmpc, and requests from it or from a test script
+    multi_io->writeWorld(d);
+    simRequestIPC req{};
+    ipc_sim_multi_g1::readRequest(req);
+    multi_io->applyGraspRequest(d, req);
+    if (req.band_request == 1)  // lower both bands at 0.5 m/s to 0.5 m: feet on the ground, band still on (key 8)
+    {
+      for (int r = 0; r < SIM_MAX_G1; r++)
+      {
+        if (elastic_band[r].length_ < 0.5) elastic_band[r].length_ += 0.5 * m->opt.timestep;
+      }
+    }
+    else if (req.band_request == 2)  // both bands off (key 9)
+    {
+      for (int r = 0; r < SIM_MAX_G1; r++) elastic_band[r].enable_ = false;
+    }
   }
 
   // [multi] after loading a model: find both robots, hang each band above its robot

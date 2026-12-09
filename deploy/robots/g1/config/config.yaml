@@ -7,6 +7,9 @@ FSM:
     Velocity:
       id: 3
       type: RLBase
+    CoopNMPC:      # two G1s + box: commands from the coordinator g1_coop_nmpc
+      id: 4
+      type: RLBase
 
     # Mimic_Dance1_subject2:
     #   id: 5
@@ -66,6 +69,7 @@ FSM:
   Velocity:
     transitions: 
       Passive: LT + B.on_pressed
+      CoopNMPC: RB + X.on_pressed
       # Mimic_Dance1_subject2: RB + A.on_pressed
 
     policy_dir: config/policy/hands/v25_27dof 
@@ -82,7 +86,8 @@ FSM:
 
 
 
-    safety:
+    # &g1_safety names this block so CoopNMPC can reuse it (*g1_safety): one copy of the limits.
+    safety: &g1_safety
       enabled: true
       # Per-joint limits in SDK motor order (same order as FixStand kp/kd):
       # L leg 0-5, R leg 6-11, waist 12-14, L arm 15-21, R arm 22-28.
@@ -117,6 +122,39 @@ FSM:
 
 
 
+
+  # Two G1s carrying a box with the advisor's centralized NMPC (doc/coop_nmpc.md).
+  # Same policy as Velocity, but the velocity and palm commands come from g1_coop_nmpc
+  # through shared memory. Buttons (one gamepad drives both robots in sim):
+  #   RB + X (in Velocity): enter CoopNMPC. Robots stand; the coordinator moves the hands
+  #                         to the grasp poses (phase APPROACH).
+  #   RB + A (go_button):   start: the box is grasped and the NMPC runs (phase RUN).
+  #   RB + Y:               back to Velocity.   LT + B: Passive.
+  # No command or an old one (cmd_timeout_s): stand still, hands hold.
+  CoopNMPC:
+    transitions:
+      Passive: LT + B.on_pressed
+      Velocity: RB + Y.on_pressed
+
+    policy_dir: config/policy/hands/v25_27dof
+
+    data_log:
+      enabled: true
+      output_dir: log/deployment
+
+    policy_control_enabled: true
+    entry_blend_steps: 10
+
+    coop_nmpc:
+      enabled: true
+      go_button: RB + A.on_pressed
+      cmd_timeout_s: 0.5                # NMPC runs at 10 Hz; a solve can take longer than 0.1 s
+      approach_hand_speed: 0.15         # [m/s] glide to the grasp pose (Velocity uses 0.1)
+      approach_hand_angular_speed: 0.5  # [rad/s]
+      run_hand_speed: 0.5               # [m/s] while the NMPC runs (training value)
+      run_hand_angular_speed: 1.0       # [rad/s] (training value)
+
+    safety: *g1_safety
 
   Mimic_Dance1_subject2:
     transitions:

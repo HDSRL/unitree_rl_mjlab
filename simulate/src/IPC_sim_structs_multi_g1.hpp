@@ -65,19 +65,48 @@ struct simRobotSlotIPC
   simJoystickIPC joystick;
 };
 
+// Simulator -> coordinator (g1_coop_nmpc): ground-truth poses, the "motion capture" of the
+// sim. On hardware a mocap system provides them instead.
+struct simWorldIPC
+{
+  double pelvis_pos[SIM_MAX_G1][3];     // world frame [m]
+  double pelvis_quat[SIM_MAX_G1][4];    // w x y z
+  double pelvis_linvel[SIM_MAX_G1][3];  // world frame [m/s]
+  double pelvis_angvel[SIM_MAX_G1][3];  // world frame [rad/s]
+  double palm_pos[4][3];                // palm sites in NMPC hand order: A left, A right, B left, B right
+  double palm_quat[4][4];               // w x y z
+  int has_box;                          // 1 if the scene has the payload box (scene_two_g1_coop.xml)
+  double box_pos[3];
+  double box_quat[4];
+  int grasp_active;                     // 1 while the palms are welded to the box
+  double sim_time;
+  uint64_t seq;
+};
+
+// Requests to the simulator, from the coordinator or a test script. Sim only.
+struct simRequestIPC
+{
+  int grasp_request;      // 1 = weld the 4 palms to the box and release its stand
+  int band_request;       // elastic bands: 1 = lower them until the feet stand (key 8), 2 = off (key 9)
+  int joystick_override;  // 1 = the gamepad thread stops writing the joystick slots (test scripts write them)
+};
+
 struct simDataIPCBlock
 {
   uint32_t magic;
   uint32_t version;
   int max_robots;
   simRobotSlotIPC slots[SIM_MAX_G1];
+  pthread_mutex_t world_mutex;          // guards world and request
+  simWorldIPC world;
+  simRequestIPC request;
 };
 
 namespace ipc_sim_multi_g1 {
 
 constexpr uint32_t kMagic = 0x4731534d;  // "G1SM"
-constexpr uint32_t kVersion = 1;
-constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc";
+constexpr uint32_t kVersion = 2;   // 2: world poses and requests (two G1s + box)
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v2";  // _v2: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
 
 // This process's handle to the shared block (same as IPCContext in the A1 code).
 // "ctx" below is short for context. Every process has its own one.
@@ -157,6 +186,10 @@ inline bool initSimDataIPC(bool owner, const std::string& shm_name = kDefaultShm
       pthread_mutex_init(&ctx.block->slots[i].mutex, &attr);
       ctx.block->slots[i].sensor.imu_quat[0] = 1.0;              // identity quaternion (w = 1)
     }
+    pthread_mutex_init(&ctx.block->world_mutex, &attr);
+    for (int i = 0; i < SIM_MAX_G1; ++i) ctx.block->world.pelvis_quat[i][0] = 1.0;
+    for (int h = 0; h < 4; ++h) ctx.block->world.palm_quat[h][0] = 1.0;
+    ctx.block->world.box_quat[0] = 1.0;
     pthread_mutexattr_destroy(&attr);
   } else if (ctx.block->magic != kMagic || ctx.block->version != kVersion ||
              ctx.block->max_robots != SIM_MAX_G1) {
@@ -232,6 +265,47 @@ inline bool readJoystick(int robot, simJoystickIPC& out) {
   }
   out = slot.joystick;
   pthread_mutex_unlock(&slot.mutex);
+  return true;
+}
+
+// World poses and requests: one mutex for both, held only while copying.
+inline bool lockWorld() {
+  pthread_mutex_t* mtx = &context().block->world_mutex;
+  const int rc = pthread_mutex_lock(mtx);
+  if (rc == EOWNERDEAD) {
+    pthread_mutex_consistent(mtx);
+    return true;
+  }
+  return rc == 0;
+}
+
+inline bool writeWorld(const simWorldIPC& in) {
+  if (!lockWorld()) return false;
+  const uint64_t seq = context().block->world.seq;
+  context().block->world = in;
+  context().block->world.seq = seq + 1;
+  pthread_mutex_unlock(&context().block->world_mutex);
+  return true;
+}
+
+inline bool readWorld(simWorldIPC& out) {
+  if (!lockWorld()) return false;
+  out = context().block->world;
+  pthread_mutex_unlock(&context().block->world_mutex);
+  return true;
+}
+
+inline bool readRequest(simRequestIPC& out) {
+  if (!lockWorld()) return false;
+  out = context().block->request;
+  pthread_mutex_unlock(&context().block->world_mutex);
+  return true;
+}
+
+inline bool writeRequest(const simRequestIPC& in) {
+  if (!lockWorld()) return false;
+  context().block->request = in;
+  pthread_mutex_unlock(&context().block->world_mutex);
   return true;
 }
 

@@ -1,0 +1,192 @@
+#include "CoopScenario.hpp"
+
+#include <yaml-cpp/yaml.h>
+#include <Eigen/Dense>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+
+CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
+{
+    YAML::Node root;
+    try {
+        root = YAML::LoadFile(yamlFile);
+    } catch (const std::exception& e) {
+        std::cerr << "CoopScenario: cannot read " << yamlFile << ": " << e.what() << std::endl;
+        exit(1);
+    }
+    // Name: from the file if given, else the file name without folder and .yaml
+    std::string stem = yamlFile.substr(yamlFile.find_last_of('/') + 1);
+    stem = stem.substr(0, stem.find(".yaml"));
+    name_ = root["name"] ? root["name"].as<std::string>() : stem;
+    tsim_ = root["tsim"].as<double>();
+
+    // Start: the payload's initial pose (the box on its stand), level, yaw 0.
+    wp_.push_back({po0[0], po0[1], po0[2], 0.0, 0.0, 0.0});
+    double t = 0.0;
+    const double deg = M_PI / 180.0;
+    for (const auto& w : root["waypoints"]) {
+        const std::vector<double> v = w.as<std::vector<double>>();
+        const double T = v.empty() ? 0.0 : v.back();
+        if ((v.size() != 5 && v.size() != 7) || T <= 0.0) {
+            std::cerr << "CoopScenario: each waypoint is [x, y, z, yaw_deg, duration_s > 0] or "
+                      << "[x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s > 0]" << std::endl;
+            exit(1);
+        }
+        if (v.size() == 5) {
+            wp_.push_back({v[0], v[1], v[2], 0.0, 0.0, v[3] * deg});
+        } else {
+            wp_.push_back({v[0], v[1], v[2], v[3] * deg, v[4] * deg, v[5] * deg});
+        }
+        segStart_.push_back(t);
+        segT_.push_back(T);
+        t += T;
+    }
+    if (segT_.empty()) {
+        std::cerr << "CoopScenario: no waypoints in " << yamlFile << std::endl;
+        exit(1);
+    }
+    if (root["obstacles"]) {
+        for (const auto& o : root["obstacles"]) {
+            const std::vector<double> v = o.as<std::vector<double>>();
+            if (v.size() != 4 || v[3] <= 0.0) {
+                std::cerr << "CoopScenario: each obstacle is [x, y, z, radius > 0]" << std::endl;
+                exit(1);
+            }
+            obs_.push_back(v);
+        }
+    }
+    resetSlots();
+    std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s\n",
+                name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_);
+}
+
+double CoopScenario::referenceDuration() const
+{
+    return segStart_.back() + segT_.back();
+}
+
+void CoopScenario::reference(double t, double ref[COOP_NREF]) const
+{
+    // Find the segment of time t (before the start: the first; after the end: the last, finished).
+    int i = 0;
+    while (i + 1 < static_cast<int>(segT_.size()) && t >= segStart_[i + 1]) i++;
+    double tau = (t - segStart_[i]) / segT_[i];
+    if (tau < 0.0) tau = 0.0;
+    if (tau > 1.0) tau = 1.0;
+    const double s = 10 * std::pow(tau, 3) - 15 * std::pow(tau, 4) + 6 * std::pow(tau, 5);
+    const double ds = (30 * tau * tau - 60 * std::pow(tau, 3) + 30 * std::pow(tau, 4)) / segT_[i];
+    const std::vector<double>& a = wp_[i];
+    const std::vector<double>& b = wp_[i + 1];
+    for (int k = 0; k < 3; k++) {
+        ref[k] = a[k] + s * (b[k] - a[k]);
+        ref[12 + k] = ds * (b[k] - a[k]);
+    }
+    // Angles ramp like the position: roll, pitch, yaw and their rates.
+    const double roll = a[3] + s * (b[3] - a[3]), dRoll = ds * (b[3] - a[3]);
+    const double pitch = a[4] + s * (b[4] - a[4]), dPitch = ds * (b[4] - a[4]);
+    const double yaw = a[5] + s * (b[5] - a[5]), dYaw = ds * (b[5] - a[5]);
+    const Eigen::Matrix3d Rz = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    const Eigen::Matrix3d Ry = Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()).toRotationMatrix();
+    const Eigen::Matrix3d Rx = Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()).toRotationMatrix();
+    const Eigen::Matrix3d R = Rz * Ry * Rx;
+    // vec(R), column after column
+    for (int col = 0; col < 3; col++)
+        for (int row = 0; row < 3; row++) ref[3 + 3 * col + row] = R(row, col);
+    // Spatial (world-frame) angular velocity of Rz Ry Rx with ramped angles:
+    // w = yaw' z + pitch' (Rz y) + roll' (Rz Ry x). Yaw only: (0, 0, yaw'), as in the advisor's code.
+    const Eigen::Vector3d w = dYaw * Eigen::Vector3d::UnitZ() + dPitch * (Rz * Eigen::Vector3d::UnitY())
+                            + dRoll * (Rz * Ry * Eigen::Vector3d::UnitX());
+    ref[15] = w.x();
+    ref[16] = w.y();
+    ref[17] = w.z();
+}
+
+void CoopScenario::referenceHorizon(double t, double Ts, int N, std::vector<double>& ref) const
+{
+    ref.assign(COOP_NREF * (N + 1), 0.0);
+    for (int k = 0; k <= N; k++) {
+        reference(t + k * Ts, ref.data() + COOP_NREF * k);
+    }
+}
+
+void CoopScenario::resetSlots()
+{
+    for (int l = 0; l < COOP_NOBS_SLOTS; l++) slot_[l] = -1;
+    warnCooldown_ = 0;
+}
+
+void CoopScenario::updateSlots(const double x[COOP_NX], std::vector<double>& obsPar)
+{
+    const int K = COOP_NOBS_SLOTS;
+    const int n = static_cast<int>(obs_.size());
+
+    // 1. Distance from the formation (closest of payload, pelvis 1, pelvis 2) to each
+    //    obstacle's surface, top view. State: b1 = x[0..2], b2 = x[3..5], po = x[54..56].
+    const double pts[3][2] = {{x[54], x[55]}, {x[0], x[1]}, {x[3], x[4]}};
+    std::vector<int> order(n);
+    std::vector<double> dist(n);
+    for (int j = 0; j < n; j++) {
+        order[j] = j;
+        dist[j] = 1e9;
+        for (int k = 0; k < 3; k++) {
+            const double d = std::hypot(obs_[j][0] - pts[k][0], obs_[j][1] - pts[k][1]) - obs_[j][3];
+            dist[j] = std::min(dist[j], d);
+        }
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return dist[a] < dist[b]; });
+    const int nWanted = std::min(n, K);
+    std::vector<bool> wanted(n, false);
+    for (int j = 0; j < nWanted; j++) wanted[order[j]] = true;
+
+    // 2. Keep the slots whose obstacle is still wanted; free the others.
+    std::vector<bool> placed(n, false);
+    for (int l = 0; l < K; l++) {
+        if (slot_[l] >= 0 && wanted[slot_[l]]) {
+            placed[slot_[l]] = true;
+        } else {
+            slot_[l] = -1;
+        }
+    }
+    // 3. Wanted obstacles without a slot go into the free slots, nearest first.
+    for (int j = 0; j < nWanted; j++) {
+        const int o = order[j];
+        if (placed[o]) continue;
+        for (int l = 0; l < K; l++) {
+            if (slot_[l] < 0) {
+                slot_[l] = o;
+                placed[o] = true;
+                break;
+            }
+        }
+    }
+
+    // 4. Solver parameters: x, y, z, radius, active.
+    obsPar.assign(COOP_NOBS_PAR * K, 0.0);
+    for (int l = 0; l < K; l++) {
+        if (slot_[l] < 0) continue;   // off: all zero, active = 0
+        const std::vector<double>& o = obs_[slot_[l]];
+        for (int k = 0; k < 4; k++) obsPar[COOP_NOBS_PAR * l + k] = o[k];
+        obsPar[COOP_NOBS_PAR * l + 4] = 1.0;
+    }
+
+    // 5. The slots only see the K nearest. The formation moves at most ~1 m within the 2 s
+    //    horizon, so an obstacle left out but within 1.2 m could matter: say so (at most every 5 s).
+    if (warnCooldown_ > 0) warnCooldown_--;
+    if (n > K && dist[order[K]] < 1.2 && warnCooldown_ == 0) {
+        std::printf("[scenario] warning: obstacle %d is %.2f m away but all %d slots are taken\n",
+                    order[K], dist[order[K]], K);
+        warnCooldown_ = 50;
+    }
+}
+
+void CoopScenario::writeObstacleFile(const std::string& path) const
+{
+    std::ofstream f(path);
+    f << "x,y,z,radius\n";
+    for (const auto& o : obs_) f << o[0] << "," << o[1] << "," << o[2] << "," << o[3] << "\n";
+}

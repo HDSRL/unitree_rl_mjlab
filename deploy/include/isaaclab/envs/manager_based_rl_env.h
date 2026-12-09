@@ -85,6 +85,18 @@ public:
     std::vector<float> hand_goal_quat;   // 8 numbers: left w x y z, then right w x y z
     std::vector<float> hand_target_quat; // 8 numbers; rotates toward hand_goal_quat
 
+    // CoopNMPC state: commands from the coordinator (g1_coop_nmpc) instead of the gamepad.
+    // State_RLBase fills these before every env->step(). While external_cmd is true,
+    // velocity_commands returns external_vel, and hand_pose_command ignores the buttons,
+    // takes its goal from external_hand_goal(_quat) (empty = keep the current goal) and
+    // glides with the external_* speed limits.
+    bool external_cmd = false;
+    std::vector<float> external_vel = {0.0f, 0.0f, 0.0f};   // vx, vy, wz
+    std::vector<float> external_hand_goal;        // 6 numbers like hand_goal, or empty
+    std::vector<float> external_hand_goal_quat;   // 8 numbers like hand_goal_quat, or empty
+    float external_hand_max_speed = 0.1f;         // [m/s]
+    float external_hand_max_angular_speed = 0.25f; // [rad/s]
+
 };
 
 };
