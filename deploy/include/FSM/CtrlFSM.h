@@ -5,6 +5,9 @@
 
 #include <unitree/common/thread/recurrent_thread.hpp>
 #include "BaseState.h"
+#include "MultiRobotStop.h"
+#include "param.h"
+#include <csignal>
 #include <spdlog/spdlog.h>
 #include <yaml-cpp/yaml.h>
 
@@ -47,6 +50,19 @@ public:
 
     void start() 
     {
+        // [multi] Multi-robot run (g1_ctrl --robot a|b): one stop for all robots.
+        // Without its shared memory the run is not safe, so refuse to start.
+        if (!param::robot_name.empty()) {
+            multi_stop_ = std::make_unique<MultiRobotStop>(param::robot_name, FSMStringMap.right.at("Passive"));
+            if (!multi_stop_->ok()) {
+                spdlog::critical("[multi] shared stop unavailable: not starting");
+                std::exit(1);
+            }
+            g_multi_robot_stop = multi_stop_.get();
+            std::signal(SIGINT, multiRobotStopSignalHandler);    // Ctrl+C stops the partner too
+            std::signal(SIGTERM, multiRobotStopSignalHandler);
+        }
+
         // Start From State_Passive
         currentState = states[0];
         currentState->enter();
@@ -96,6 +112,11 @@ private:
             }
         }
 
+        // [multi] Shared stop: may force Passive, or hold the robot in Passive (MultiRobotStop.h).
+        if (multi_stop_) {
+            nextStateMode = multi_stop_->check(currentState->getState(), nextStateMode);
+        }
+
         if(nextStateMode != 0 && !currentState->isState(nextStateMode))
         {
             for(auto & state : states)
@@ -114,4 +135,5 @@ private:
 
     std::shared_ptr<BaseState> currentState;
     unitree::common::RecurrentThreadPtr fsm_thread_;
+    std::unique_ptr<MultiRobotStop> multi_stop_;   // [multi] only with g1_ctrl --robot a|b
 };

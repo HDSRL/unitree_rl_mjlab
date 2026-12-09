@@ -4,6 +4,12 @@
 # Run as yourself (NOT with sudo); it asks for the sudo password once.
 # Stop: close the simulator window, or Ctrl+C here. Both also stop the bridges.
 
+if [ "$(id -u)" -eq 0 ]; then
+    echo "Run without sudo: the script asks for sudo itself. (Under sudo the simulator's shared"
+    echo "memory and logs would belong to root and block your next normal run.)"
+    exit 1
+fi
+
 SIM_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # simulate/, wherever this script is called from
 BUILD_DIR="$SIM_DIR/build"
 LOG_DIR="$BUILD_DIR/logs_multi"

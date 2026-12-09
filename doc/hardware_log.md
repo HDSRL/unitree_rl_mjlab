@@ -51,6 +51,34 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-09: two G1s, shared stop (first two-robot hardware run)
+
+- Logs: `velocity_2026-12-09_16-39-07_a.csv` (305 s, 12% walking, up to 0.33 m/s) and
+  `velocity_2026-12-09_16-39-29_b.csv` (283 s, 9% walking, up to 0.47 m/s). Policy:
+  `hands/v25_27dof` on both. Branch `Prof_MPC_Claude`.
+- Setup: two G1s, one PC, one USB-Ethernet adapter per robot, each in its own network
+  namespace (`deploy/robots/g1/scripts/two_g1_hw_netns.sh up <adapter_a> <adapter_b>`, renamed
+  `eth_g1a` / `eth_g1b` inside). One `g1_ctrl --robot a|b` per robot
+  (`run_g1_ctrl.sh a eth_g1a`), each robot driven by its own remote.
+- Shared stop (`deploy/include/FSM/MultiRobotStop.h`): L2 + B on either remote, a safety trip,
+  lost LowState, Ctrl+C or a dead `g1_ctrl` puts both robots in Passive. Sim-verified before
+  the run (both robots follow within 0-1 ms). There is no Unitree emergency stop, so L2 + B is
+  the stop; a killed `g1_ctrl` makes its own robot go limp.
+- Result: the stop worked on the robots (operator check; the FixStand tests leave no CSV). The
+  two Velocity logs end 1 ms apart: one robot went to Passive and the other followed at once.
+- Issues found on the way, now guarded in the scripts:
+  - `run_g1_ctrl.sh` needs the name inside the namespace (`eth_g1a`), not the adapter's own name.
+  - `g1_ctrl` started under `sudo` runs as root and could not open the shared block made by the
+    other `g1_ctrl` (`fs.protected_regular`); it refused to start, as designed. The launch
+    scripts now refuse to run under `sudo`, and the block is opened without O_CREAT first.
+  - Terminal output (the `[multi]` stop messages) was not saved; `run_g1_ctrl.sh` now copies it
+    to `deploy/robots/g1/log/terminal/`.
+- Caveats: the robots entered Velocity 22 s apart, and file names only give the start second,
+  so lining up the two logs is approximate (the shared 1 ms end is the best common point). A
+  shared clock column would make two-robot analysis exact.
+- Next: payload between the robots; robot-to-robot pose for the coop NMPC (mocap or FK through
+  the payload).
+
 ## 2026-12-08: v2.5, 3-finger hands (first run with them)
 
 - Log: `velocity_2026-12-08_19-47-01.csv` (105 s, a third of it walking). Policy:

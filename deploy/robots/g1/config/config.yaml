@@ -17,8 +17,11 @@ FSM:
 
 
   Passive:
-    transitions: 
+    transitions:
       FixStand: LT + up.on_pressed
+      # L2 + B while already in Passive: does nothing for one robot, but in a multi-robot run
+      # (g1_ctrl --robot a|b) it still stops the other robot (FSM/MultiRobotStop.h).
+      Passive: LT + B.on_pressed
     mode: [
       1,1,1,1,1,1,
       1,1,1,1,1,1,

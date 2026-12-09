@@ -3,7 +3,9 @@
 // It writes the joystick slots of both robots in the simulator's shared memory (and asks the
 // gamepad thread to stop overwriting them), exactly what SharedGamepad would write.
 //
-//   ./sim_test_input press LT+up [hold_s]   hold the buttons (default 0.3 s), then release
+//   ./sim_test_input press LT+up [hold_s] [a|b]   hold the buttons (default 0.3 s), then release;
+//                                          a or b: only that robot's gamepad (default: both),
+//                                          like one of two remotes on hardware
 //   ./sim_test_input stick LX LY RX DUR_S    hold the sticks (-1..1) for DUR_S seconds, then centre them
 //                                          (Velocity: LY = forward speed, -LX = sideways, -RX = turn)
 //   ./sim_test_input bands_lower            lower both elastic bands until the feet stand (key 8)
@@ -47,6 +49,16 @@ static void writeBoth(const simJoystickIPC& js)
     ipc_sim_multi_g1::writeJoystick(1, js);
 }
 
+// robot: 0 = a, 1 = b, -1 = both.
+static void writeSlots(const simJoystickIPC& js, int robot)
+{
+    if (robot < 0) {
+        writeBoth(js);
+    } else {
+        ipc_sim_multi_g1::writeJoystick(robot, js);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2) {
@@ -78,17 +90,28 @@ int main(int argc, char** argv)
             if (i + 1 < buttons.size()) setButton(modifiers, buttons[i]);
         }
         const double hold = (argc >= 4) ? std::atof(argv[3]) : 0.3;
+        int robot = -1;                       // both
+        if (argc >= 5) {
+            const std::string which = argv[4];
+            if (which == "a") robot = 0;
+            else if (which == "b") robot = 1;
+            else {
+                std::cerr << "Robot must be a or b" << std::endl;
+                return 1;
+            }
+        }
         req.joystick_override = 1;            // the real gamepad stops writing the slots
         ipc_sim_multi_g1::writeRequest(req);
         simJoystickIPC none{};
         writeBoth(none);
         usleep(50000);
-        writeBoth(modifiers);
+        writeSlots(modifiers, robot);
         usleep(400000);
-        writeBoth(all);
+        writeSlots(all, robot);
         usleep(static_cast<useconds_t>(hold * 1e6));
         writeBoth(none);
-        std::cout << "pressed " << argv[2] << " for " << hold << " s" << std::endl;
+        std::cout << "pressed " << argv[2] << " for " << hold << " s"
+                  << (robot < 0 ? "" : (robot == 0 ? " on robot a" : " on robot b")) << std::endl;
     } else if (cmd == "stick" && argc >= 6) {
         simJoystickIPC js{};
         js.lx = std::atof(argv[2]);
