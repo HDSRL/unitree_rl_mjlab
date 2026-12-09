@@ -151,3 +151,90 @@ other, fingers forward. So no offset is needed, and `Q = Rz(pi)` makes robot B's
   (~0.5 cm, ~5 deg) becomes internal force through the box. On hardware this needs compliance.
 - There is no shared e-stop yet: one robot tripping to Passive only stops the other through the
   coordinator, and that needs the coordinator to be running.
+
+## Resting box (no grasp), 2026-12-09: not stable yet
+
+The real G1s have rubber dummy hands (no fingers to close), so the box must rest on the palms.
+Scenario `advisor_rest` (`sim_grasp: rest`, `palm_tilt_deg: 45`): rubber hands collide
+(generated `scene_g1_27dof_handcontact.xml`), box 0.56 x 0.50 x 0.10 m, 1 kg, friction 0.6, no
+welds. The coordinator turns the palms 45 deg up-and-in, slides them in 4 cm under the box,
+lifts to contact, releases the stand, and stops both robots if the box falls. For a resting box
+the payload pose is fitted to the four palms (not taken from the box): following the box made the
+hands chase it down when it slid.
+
+Result: the box falls after 2-6 s of walking. Contact forces flicker 0-13 N per hand and friction
+is saturated: the box hops and walks off. Causes found:
+- The two robots' palms move 1-2 cm relative to each other while walking (rigid-fit residual
+  mean 10 mm, 95% 21 mm), out of phase, so a box spanning both robots rocks on its 4 supports.
+  (Welded, the box itself held the palms together: 0.1 mm.)
+- (Corrected below: the arm shake measured in this run, 0.09 rad/s, was caused by the hopping box.
+  In a clean walk the sim arms shake LESS than the hardware.)
+- One robot with a rod across its own two palms (`scene_g1_27dof_rod.xml`, hardware 11-27) is
+  stable: those two palms move together.
+Shake tests (palms moved like the walking robots'): a box as wide as the hand spacing slides
+sideways and drops between one robot's hands within ~2 s; wider boxes last longer (0.50 m: 20 s).
+
+## One palm under, one on the side (`advisor_sidepalm`, `hold_sidepalm`), 2026-12-09: fails in ~3 s
+
+Rubber dummy hands, no fixtures: each robot presses its left palm on a long side face (diagonal
+corners) and holds its right palm up (70 deg; 90 drove the right wrist roll past its limit) under
+the box. Grasp layout `side_palm` (own solver: `./g1_coop_nmpc_formulation side_palm`), box
+0.58 x 0.31 x 0.10 m, 1 kg, friction 0.8. The box is held at the start (4-9 N per palm), then:
+- Only two palms are under the box (diagonal), so it needs the side palms' squeeze to stay level.
+  The policy tracks positions, not forces: side palms aimed 1.5 cm into the face lose contact
+  (palm errors ~1 cm); aimed 3 cm in, the policy pushes harder while blocked, side force climbs
+  3 -> 15 N in 2 s, the box pops out, both right elbows hit their safety limit. Same standing still.
+- The diagonal squeezes also twist the box (couple ~ squeeze x 0.34 m).
+- Payload estimate (`payload_estimate`): `palms` drifts (nothing anchors it to the box, the side
+  palms slid off the faces), `box` makes the hands chase the box's tilt, `hybrid` (x, y, yaw from
+  the box; height, roll, pitch from the palms) is the best of the three.
+Conclusion: without fingers or fixtures, holding needs either a statically stable support (three
+or more palms under the box) with steadier palms, or force-aware hands (a policy that holds a
+contact force: the grasp compliance the advisor's note asks for on hardware).
+
+## Tray (`hold_tray`, `advisor_tray`), 2026-12-09: holds standing, not yet walking
+
+All four palms under the box, turned 70 deg up-and-in, the box resting on them (four supports,
+nothing squeezes). The palms stay at the advisor's grasp points (0.85 m); the box rests on top,
+its center 0.102 m above them (`sim_box dz`), so the advisor's solver is used unchanged. (Palms at
+0.75 m under a box centered at 0.85 drove the right elbow past its limit during the approach.)
+Box 0.58 x 0.50 x 0.10 m, 1 kg, friction 0.8; payload estimate `hybrid`, no squeeze.
+- Standing (`hold_tray`, 25 s): all palms in contact 98-100%, tilt <= 0.4 deg, slip <= 3 mm.
+- Walking (`advisor_tray`): carried 0.6 m / 7.8 s, then palm contact dropped to 61-78% (the box
+  hops on the jolting palms), it slid 9.6 cm and tilted 20 deg; robot B's left elbow hit its
+  safety limit following it, robot A then tripped on ankle torque.
+The open question is the palms' motion while walking.
+
+## Arm calibration, 2026-12-09: the sim is calmer than the hardware
+
+Arm joint velocity RMS in 10-25 Hz (mean over the 14 arm joints), walking segments only:
+| | walking | standing |
+|---|---|---|
+| hardware 11-27 (v2.4, rod in the cradle, 0.20 m/s) | 0.050 | 0.030 |
+| hardware 12-08 (v2.5, 3-finger hands, 0.27 m/s) | 0.065 | 0.037 |
+| sim, v2.5, cradle preset, no box, 0.25 m/s (side by side) | 0.023 | 0.035 |
+So in a clean walk the sim arms shake about half as much as the real ones (part of the hardware
+number may be encoder velocity noise). The sim does not exaggerate the palm motion; the tray
+failure happened with calmer-than-real arms. Giving the sim arms their real motor inertia
+(g1_27dof_constants.py: 0.0036 / 0.0043 instead of the generic 0.01) made both wrist-roll joints
+unstable at once (19 rad/s, safety trip): the simulator applies the motor PD explicitly every 2 ms
+and needs the extra armature. A faithful sim of the arms would need implicit PD (MuJoCo position
+actuators with the training kp/kd) in unitree_mujoco_multi.
+
+## Taped box (`advisor_tape`, `slalom_tape`), 2026-12-09: works
+
+The box rests in the 45 deg rubber-hand cradle (palms carry the weight) and one piece of "tape" per
+hand stops it lifting off or sliding: a soft weld (solref 0.05 s) stuck where the hand is at the
+grasp, that tears above 30 N for 10 ms (`sim_tape`), so it doubles as a fuse. Box 0.56 x 0.40 x
+0.10 m, 1 kg, friction 0.8; payload estimate `box`; the advisor's solver.
+| | advisor_tape (4 m, 30 s) | slalom_tape (9 m, 74 s) |
+|---|---|---|
+| final payload error | 1.4 cm | 1.4 cm |
+| tape force, mean / peak per hand | 3.5-5 / 8.8-12 N | 3.4-5.1 / 11-13 N |
+| palms in contact | 92-100% | 95-99% |
+| box tilt / slip on the hands | 2.2 deg / 2 mm | 2.0 deg / 2 mm |
+| solves, safety trips | 285/285, none | 713/713, none |
+In the tight obstacle pass (16-18 s) the palms briefly lose contact; the tape carries the box
+there. So tape or Velcro that holds ~15 N per hand is enough in sim; one rated ~30 N gives margin
+and still tears if a robot falls. Figures: log/coop_nmpc/plots_advisor_tape, plots_slalom_tape
+(figure 8 "contact": palm and tape forces).

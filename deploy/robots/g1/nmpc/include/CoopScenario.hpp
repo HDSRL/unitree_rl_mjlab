@@ -32,6 +32,13 @@ private:
     std::vector<std::vector<double>> obs_;
     int slot_[COOP_NOBS_SLOTS];        // obstacle in each slot (-1 = off)
     int warnCooldown_;                 // steps until the "too many obstacles near" warning may repeat
+    std::string simGrasp_;             // rigid, position or rest (sim only, see make_coop_scene.py)
+    double palmTilt_[4];               // each palm turned up-and-in by this angle [rad] (0 = facing)
+    double squeeze_[4];                // each palm aimed this far into the box, along its normal [m]
+    double pregrasp_;                  // before the grasp, palms this far out from the box [m]
+    std::string layout_;               // grasp layout of the NMPC (coop_nmpc_params.hpp)
+    std::vector<double> simBoxHalf_;   // the sim box half sizes, if the scenario gives them
+    std::string estimate_;             // payload pose for the NMPC: "palms", "box" or "hybrid"
 
 public:
     // yamlFile: path of the scenario. po0: payload start (from coop_nmpc_params.hpp).
@@ -42,6 +49,22 @@ public:
     double tsim() const { return tsim_; }
     double referenceDuration() const;   // time until the last waypoint is reached
     const std::vector<std::vector<double>>& obstacles() const { return obs_; }
+    // Grasp: "rest" = the box only rests on the palms (no welds), else welded in the sim.
+    // "rest" and "tape": the box is not welded at the grasp points; the hands come in from below.
+    bool restingBox() const { return simGrasp_ == "rest" || simGrasp_ == "tape"; }
+    double palmTilt(int h) const { return palmTilt_[h]; }
+    double squeeze(int h) const { return squeeze_[h]; }
+    double pregrasp() const { return pregrasp_; }
+    // Payload pose for the NMPC once a resting box is released:
+    //   palms  fitted to the four palms: the box follows the hands (cradle)
+    //   box    measured on the box: the hands follow the box
+    //   hybrid x, y, yaw from the box (side palms press its real faces), height, roll, pitch from
+    //          the palms (the box rests on them: the hands must not chase it down when it tilts)
+    // Welded scenarios always use the box.
+    const std::string& estimate() const { return estimate_; }
+    const std::string& layout() const { return layout_; }
+    // Grasp layout (r, xibar per hand) and box size as CSV, for the plots.
+    void writeLayoutFile(const std::string& path, const CoopNMPCParams& P) const;
 
     // Payload reference at time t: [po_d(3); vec(Ro_d)(9); uo_d(6)].
     void reference(double t, double ref[COOP_NREF]) const;

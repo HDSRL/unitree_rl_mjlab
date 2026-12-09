@@ -354,7 +354,8 @@ namespace
     multi_io->writeWorld(d);
     simRequestIPC req{};
     ipc_sim_multi_g1::readRequest(req);
-    multi_io->applyGraspRequest(d, req);
+    multi_io->applyGraspRequest(m, d, req);
+    multi_io->checkTape(m, d);
     if (req.band_request == 1)  // lower both bands at 0.5 m/s to 0.5 m: feet on the ground, band still on (key 8)
     {
       for (int r = 0; r < SIM_MAX_G1; r++)

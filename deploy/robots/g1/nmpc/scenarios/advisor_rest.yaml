@@ -1,0 +1,15 @@
+# The advisor's scenario with the box RESTING on the palms, no grasp: rubber dummy hands
+# (no fingers to close), palms turned 45 deg up-and-in (the "cradle", as in the 1 kg rod
+# hardware test). Each robot's two palms form a V the box sits in; contact and friction only,
+# so the box can slide and fall. Box 0.56 x 0.50 x 0.10 m, 1 kg, friction 0.6.
+# Format: see advisor.yaml.
+sim_grasp: rest
+palm_tilt_deg: 45      # 0 = palms facing each other (the NMPC's hand frame), 45 = up-and-in
+tsim: 30
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 24]
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]

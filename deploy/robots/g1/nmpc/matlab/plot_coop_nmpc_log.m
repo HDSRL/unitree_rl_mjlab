@@ -36,6 +36,13 @@ names = T.Properties.VariableNames;
 nh = nnz(~cellfun(@isempty, regexp(names, '^h\d+$')));
 K = (nh - 9)/10;
 P.obs = repmat([100; 100; 0.85], 1, K);  P.rhol = 0.1*ones(1, K);
+% Grasp layout of the run (side file <log>_layout.csv): grasp points r, preferred hand poses
+% xibar and the box size, when they differ from g1_params.m (e.g. the side_palm layout).
+layoutFile = strrep(csvFile, '.csv', '_layout.csv');
+if exist(layoutFile, 'file')
+    Lay = readmatrix(layoutFile);              % rows: hands 1..4; columns: hand, r(3), xibar(3), box half(3)
+    P.r = Lay(:, 2:4)';  P.xibar = Lay(:, 5:7)';  P.box = Lay(1, 8:10);
+end
 M = build_g1_nmpc(P);
 obsFile = strrep(csvFile, '.csv', '_obstacles.csv');
 if exist(obsFile, 'file')
@@ -92,10 +99,14 @@ end
 if any(strcmp(names, 'cmd_1L_z'))
     figs(end+1) = arms_figure(T, t - t0);
 end
+% ---- figure 8: contact and tape forces on the box (resting or taped box)
+if any(strcmp(names, 'fn_1L')) && max(T.fn_1L + T.fn_1R + T.fn_2L + T.fn_2R) > 0
+    figs(end+1) = contact_figure(T, t - t0);
+end
 
 if ~isempty(outDir)
     if ~exist(outDir, 'dir'), mkdir(outDir); end
-    fn = {'topview', 'tracking', 'barriers', 'commands', 'solver', 'sim_tracking', 'arms'};
+    fn = {'topview', 'tracking', 'barriers', 'commands', 'solver', 'sim_tracking', 'arms', 'contact'};
     for f = 1:numel(figs)
         exportgraphics(figs(f), fullfile(outDir, [fn{f} '.png']), 'Resolution', 130);
         exportgraphics(figs(f), fullfile(outDir, [fn{f} '.pdf']), 'ContentType', 'vector');
@@ -218,4 +229,24 @@ legend(ax3, {'$(1,L)$', '$(1,R)$', '$(2,L)$', '$(2,R)$'}, 'Interpreter', 'latex'
 title(ax3, '(c) palm position error', 'Interpreter', 'latex');
 ylabel(ax4, 'angle [deg]', 'Interpreter', 'latex');  xlabel(ax4, '$t$ [s]', 'Interpreter', 'latex');
 title(ax4, '(d) palm orientation error', 'Interpreter', 'latex');
+end
+
+function f = contact_figure(T, t)
+% Forces on the box from each hand: palm contact (normal) and, if taped, the tape.
+C1 = [0.000 0.447 0.741];  C2 = [0.850 0.325 0.098];
+hn = {'1L', '1R', '2L', '2R'};  hc = {C1, C1, C2, C2};  ls = {'-', '--', '-', '--'};
+f = figure('Name', 'Contact', 'Color', 'w', 'Position', [220 60 1000 420]);
+tl = tiledlayout(f, 1, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+title(tl, 'Forces on the box from each hand', 'Interpreter', 'latex', 'FontSize', 13);
+ax = nexttile(tl);  hold(ax, 'on');  grid(ax, 'on');  box(ax, 'on');
+for k = 1:4, plot(ax, t, T{:, ['fn_' hn{k}]}, ls{k}, 'Color', hc{k}, 'LineWidth', 1.1); end
+ylabel(ax, 'palm contact, normal [N]', 'Interpreter', 'latex');  xlabel(ax, '$t$ [s]', 'Interpreter', 'latex');
+legend(ax, {'$(1,L)$', '$(1,R)$', '$(2,L)$', '$(2,R)$'}, 'Interpreter', 'latex', 'Location', 'best', 'NumColumns', 2);
+title(ax, '(a) palm contact', 'Interpreter', 'latex');
+ax = nexttile(tl);  hold(ax, 'on');  grid(ax, 'on');  box(ax, 'on');
+if any(strcmp(T.Properties.VariableNames, 'tape_f_1L'))
+    for k = 1:4, plot(ax, t, T{:, ['tape_f_' hn{k}]}, ls{k}, 'Color', hc{k}, 'LineWidth', 1.1); end
+end
+ylabel(ax, 'tape force [N]', 'Interpreter', 'latex');  xlabel(ax, '$t$ [s]', 'Interpreter', 'latex');
+title(ax, '(b) tape (0 if not taped)', 'Interpreter', 'latex');
 end

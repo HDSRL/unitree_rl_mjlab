@@ -9,8 +9,11 @@
 #               stop at the waypoint (the advisor's reference, segment by segment).
 #   obstacles:  [x, y, z, radius]. Spheres for the payload and the hands (z = height of the
 #               center, 0.85 = payload height), vertical cylinders for the robot bases.
-#   sim_grasp:  optional, sim only: rigid (default, full welds) or position (ball joints at the
-#               grasp points: the palms may rotate on the box). The NMPC always assumes rigid.
+#   sim_grasp:  optional, sim only: rigid (default, full welds), position (ball joints at the
+#               grasp points: the palms may rotate on the box) or rest (no grasp: the box rests on
+#               the palms, needs palm_tilt_deg: 45). The NMPC always assumes a rigid grasp.
+#   palm_tilt_deg: optional, palms turned up-and-in by this angle about the fingers' axis
+#               (0 = facing each other, the NMPC's hand frame; 45 = cradle).
 # After editing, regenerate the MuJoCo scene: simulate/scripts/make_coop_scene.py <this file>
 tsim: 30
 waypoints:

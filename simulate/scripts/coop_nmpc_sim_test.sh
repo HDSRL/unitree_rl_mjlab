@@ -34,7 +34,7 @@ if [ ! -f "$REPO/$SCENE" ] || [ ! -f "$YAML" ]; then
     exit 1
 fi
 TSIM=$(awk '/^tsim:/ {print $2}' "$YAML")       # run length of the scenario [s]
-SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v2
+SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v4
 INPUT="$SIM_BUILD/sim_test_input"
 XVFB_PID=""
 mkdir -p "$OUT"

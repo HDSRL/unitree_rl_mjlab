@@ -7,7 +7,7 @@
 SIM_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # simulate/, wherever this script is called from
 BUILD_DIR="$SIM_DIR/build"
 LOG_DIR="$BUILD_DIR/logs_multi"
-SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v2"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
+SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v4"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
 mkdir -p "$LOG_DIR"
 
 sudo -v || exit 1                               # ask for the sudo password now, once

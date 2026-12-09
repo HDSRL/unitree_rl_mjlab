@@ -1,0 +1,127 @@
+<mujoco model="two_g1_coop_arms_tape">
+  <!-- GENERATED from deploy/robots/g1/nmpc/scenarios/arms_tape.yaml by simulate/scripts/make_coop_scene.py: edit the scenario, not this file.
+       Two G1s carrying a box: the scenario of the advisor's cooperative NMPC (g1_params.m).
+       Same robot model as scene_two_g1_27dof.xml (prefix a_ / b_), but placed as in the note:
+       G1 #1 (a_) at x = -0.6 facing +x, G1 #2 (b_) at x = +0.6 facing -x, payload in between.
+       Angles in this file are in DEGREES (no <compiler angle="radian"> here). -->
+  <option timestep="0.002"/>
+  <statistic center="2.00 0.00 0.8" extent="3.50"/>
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0.9 0.9 0.9"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="-120" elevation="-25"/>
+  </visual>
+  <asset>
+    <model name="g1" file="scene_g1_27dof_handcontact.xml"/>
+    <texture type="skybox" builtin="flat" rgb1="0 0 0" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+  <worldbody>
+    <light pos="1.5 0 3.5" dir="0 0 -1" directional="true"/>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+    <frame name="robot_a" pos="-0.6 0 0">
+      <attach model="g1" body="pelvis" prefix="a_"/>
+    </frame>
+    <frame name="robot_b" pos="0.6 0 0" euler="0 0 180">
+      <attach model="g1" body="pelvis" prefix="b_"/>
+    </frame>
+
+    <!-- Waist roll/pitch are locked on our G1. Dummy joints keep motor slots 13/14 for each robot's bridge. -->
+    <body name="a_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_roll_joint"/></body>
+    <body name="a_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_pitch_joint"/></body>
+    <body name="b_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_roll_joint"/></body>
+    <body name="b_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_pitch_joint"/></body>
+
+    <!-- Payload: 0.5 x 0.4 x 0.1 m box (half sizes 0.25 0.20 0.05), 1 kg, at po0 = (0, 0, 0.85).
+         No collisions (contype = conaffinity = 0): only the welds below hold it.
+         The grasp sites are the grasps of the NMPC: position r_{i,s}, orientation Q_{i,s}
+         (identity for G1 #1, Rz(180 deg) for G1 #2). -->
+    <body name="payload" pos="0 0 0.85">
+      <freejoint name="payload_free"/>
+      <geom name="payload_box" type="box" size="0.28 0.2 0.05" pos="0 0 0.105" mass="1.0" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
+      <site name="grasp_site_1L" pos="-0.25  0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
+      <site name="grasp_site_1R" pos="-0.25 -0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
+      <site name="grasp_site_2L" pos=" 0.25 -0.20 0" euler="0 0 180" size="0.015" rgba="0.85 0.33 0.1 1"/>
+      <site name="grasp_site_2R" pos=" 0.25  0.20 0" euler="0 0 180" size="0.015" rgba="0.85 0.33 0.1 1"/>
+    </body>
+
+    <!-- The scenario part (obstacles, reference path) is written by simulate/scripts/make_coop_scene.py
+         into scene_two_g1_coop_<name>.xml. This template holds the advisor's scenario. -->
+    <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->
+    <geom name="path_0" type="sphere" pos="0.000 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_1" type="sphere" pos="0.200 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_2" type="sphere" pos="0.400 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_3" type="sphere" pos="0.600 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_4" type="sphere" pos="0.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_5" type="sphere" pos="0.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_6" type="sphere" pos="0.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_7" type="sphere" pos="1.000 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_8" type="sphere" pos="1.200 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_9" type="sphere" pos="1.400 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_10" type="sphere" pos="1.600 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_11" type="sphere" pos="1.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_12" type="sphere" pos="1.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_13" type="sphere" pos="1.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_14" type="sphere" pos="2.040 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_15" type="sphere" pos="2.280 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_16" type="sphere" pos="2.520 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_17" type="sphere" pos="2.760 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_18" type="sphere" pos="3.000 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_19" type="sphere" pos="3.200 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_20" type="sphere" pos="3.400 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_21" type="sphere" pos="3.600 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="path_22" type="sphere" pos="3.800 0.000 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_1" type="cylinder" pos="0.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_2" type="cylinder" pos="0.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_3" type="cylinder" pos="0.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_4" type="cylinder" pos="1.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_5" type="cylinder" pos="1.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_6" type="cylinder" pos="1.800 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_7" type="cylinder" pos="3.000 0.000 0.002" size="0.06 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="waypoint_8" type="cylinder" pos="4.000 0.000 0.002" size="0.10 0.002" rgba="0.2 0.6 0.2 0.8" contype="0" conaffinity="0"/>
+    <!-- SCENARIO END -->
+  </worldbody>
+
+  <custom>
+    <numeric name="tape_limit_N" data="30"/>
+  </custom>
+
+  <equality>
+    <!-- The "stand": holds the box at its start pose until the grasp. No body2 = the world;
+         the relative pose is the one in this file. -->
+    <weld name="payload_stand" body1="payload"/>
+    <!-- Tape: stuck where each hand is at the grasp (the simulator sets the relative pose), tears above tape_limit_N. -->
+    <weld name="tape_1L" body1="a_left_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>
+    <weld name="tape_1R" body1="a_right_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>
+    <weld name="tape_2L" body1="b_left_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>
+    <weld name="tape_2R" body1="b_right_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>
+    <!-- Rigid grasps, switched on by the simulator when g1_coop_nmpc asks (after the hands
+         reached the grasp poses). The sim model has no palm sites, so each weld joins the
+         wrist_yaw_link to the box: the palm point (0.08 0 0 on the wrist link, as the
+         left_palm / right_palm sites of g1_27dof.xml) is held on the grasp point r_{i,s}
+         (anchor, box frame), and the box orientation in the palm frame is Q_{i,s}^T
+         (relpose quaternion w x y z: identity for G1 #1, Rz(180 deg) for G1 #2). -->
+  </equality>
+
+  <actuator>
+    <motor name="a_waist_roll" joint="a_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="a_waist_pitch" joint="a_waist_pitch_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_roll" joint="b_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_pitch" joint="b_waist_pitch_joint" ctrlrange="-25 25"/>
+  </actuator>
+  <sensor>
+    <jointpos name="a_waist_roll_pos" joint="a_waist_roll_joint"/>
+    <jointpos name="a_waist_pitch_pos" joint="a_waist_pitch_joint"/>
+    <jointvel name="a_waist_roll_vel" joint="a_waist_roll_joint"/>
+    <jointvel name="a_waist_pitch_vel" joint="a_waist_pitch_joint"/>
+    <jointactuatorfrc name="a_waist_roll_torque" joint="a_waist_roll_joint"/>
+    <jointactuatorfrc name="a_waist_pitch_torque" joint="a_waist_pitch_joint"/>
+    <jointpos name="b_waist_roll_pos" joint="b_waist_roll_joint"/>
+    <jointpos name="b_waist_pitch_pos" joint="b_waist_pitch_joint"/>
+    <jointvel name="b_waist_roll_vel" joint="b_waist_roll_joint"/>
+    <jointvel name="b_waist_pitch_vel" joint="b_waist_pitch_joint"/>
+    <jointactuatorfrc name="b_waist_roll_torque" joint="b_waist_roll_joint"/>
+    <jointactuatorfrc name="b_waist_pitch_torque" joint="b_waist_pitch_joint"/>
+  </sensor>
+</mujoco>

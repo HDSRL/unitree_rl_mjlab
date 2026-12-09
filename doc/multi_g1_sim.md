@@ -12,7 +12,7 @@ payload carrying and the distributed MPC. The single-robot simulator
                           |  MultiRobotIO: PD torques in, sensors out, both robots
                           |  SharedGamepad: one gamepad -> both slots (same command)
                           v
-              shared memory /multi_g1_sim_data_ipc_v2 (IPC_sim_structs_multi_g1.hpp)
+              shared memory /multi_g1_sim_data_ipc_v4 (IPC_sim_structs_multi_g1.hpp)
                  slot 0 (robot A)                     slot 1 (robot B)
                     |                                    |
    netns g1a:  g1_shm_bridge 0 lo         netns g1b:  g1_shm_bridge 1 lo
@@ -108,5 +108,5 @@ That is harmless: the next start removes it first.
 
 `doc/coop_nmpc.md`: the advisor's cooperative NMPC on these two robots (scene
 `scene_two_g1_coop.xml`, coordinator `g1_coop_nmpc`, FSM state `CoopNMPC`). The simulator now also
-writes ground-truth poses to the shared block (version 2, name `/multi_g1_sim_data_ipc_v2`) and
+writes ground-truth poses to the shared block (version 4, name `/multi_g1_sim_data_ipc_v4`) and
 `run_two_g1_sim.sh` passes its arguments on (`-s <scene>`).

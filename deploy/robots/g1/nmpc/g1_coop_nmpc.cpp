@@ -70,6 +70,7 @@ static int runIdeal(CoopNMPC& nmpc, CoopScenario& scen)
     const std::string path = logPath("ideal_" + scen.name());
     log.open(path, nh, {});
     scen.writeObstacleFile(path.substr(0, path.size() - 4) + "_obstacles.csv");
+    scen.writeLayoutFile(path.substr(0, path.size() - 4) + "_layout.csv", nmpc.params());
     scen.resetSlots();
     std::vector<double> obs;
 
@@ -177,10 +178,37 @@ static Eigen::Matrix3d stateRot(const double* v)
     return R;
 }
 
-// Step 1 of Sec. 9.1: measured bases (pelvis x, y, yaw) and box pose, then the hands are put
+// Payload frame fitted to the four measured palm points: the rotation Ro and position po that
+// best map the grasp points r_h (payload frame) onto the palms, in the least-squares sense
+// (Kabsch: SVD of the cross-covariance; det correction keeps it a rotation).
+static void fitPayloadToPalms(const CoopNMPCParams& P, const simWorldIPC& w, Eigen::Vector3d& po, Eigen::Matrix3d& Ro)
+{
+    Eigen::Vector3d rc = Eigen::Vector3d::Zero(), pc = Eigen::Vector3d::Zero();
+    for (int h = 0; h < 4; h++) {
+        rc += Eigen::Vector3d(P.r[h][0], P.r[h][1], P.r[h][2]) / 4.0;
+        pc += Eigen::Vector3d(w.palm_pos[h][0], w.palm_pos[h][1], w.palm_pos[h][2]) / 4.0;
+    }
+    Eigen::Matrix3d C = Eigen::Matrix3d::Zero();
+    for (int h = 0; h < 4; h++) {
+        const Eigen::Vector3d a = Eigen::Vector3d(P.r[h][0], P.r[h][1], P.r[h][2]) - rc;
+        const Eigen::Vector3d b = Eigen::Vector3d(w.palm_pos[h][0], w.palm_pos[h][1], w.palm_pos[h][2]) - pc;
+        C += b * a.transpose();
+    }
+    Eigen::JacobiSVD<Eigen::Matrix3d> svd(C, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
+    D(2, 2) = (svd.matrixU() * svd.matrixV().transpose()).determinant();
+    Ro = svd.matrixU() * D * svd.matrixV().transpose();
+    po = pc - Ro * rc;
+}
+
+// Step 1 of Sec. 9.1: measured bases (pelvis x, y, yaw) and payload pose, then the hands are put
 // on the rigid grasps (projectToGrasp). yawPrev keeps each yaw continuous (no jump at +-pi),
 // so the warm start never sees a 2 pi step.
-static void measuredState(const CoopNMPC& nmpc, const simWorldIPC& w, double yawPrev[2], double x[COOP_NX])
+// Payload pose: welded box -> the box's own pose. Resting box (fromPalms) -> fitted to the four
+// palms: the robots control the palms and the box only sits on them, so following the box
+// would make the hands chase it when it slides (that dropped it in the first test).
+static void measuredState(const CoopNMPC& nmpc, const simWorldIPC& w, double yawPrev[2], double x[COOP_NX],
+                          const std::string& estimate)
 {
     for (int i = 0; i < COOP_NX; i++) x[i] = 0.0;
     for (int r = 0; r < 2; r++) {
@@ -190,8 +218,23 @@ static void measuredState(const CoopNMPC& nmpc, const simWorldIPC& w, double yaw
         x[3 * r + 1] = w.pelvis_pos[r][1];
         x[3 * r + 2] = yaw;
     }
-    const Eigen::Matrix3d Ro = quatToRot(w.box_quat);
-    for (int i = 0; i < 3; i++) x[54 + i] = w.box_pos[i];
+    Eigen::Matrix3d Ro = quatToRot(w.box_quat);
+    Eigen::Vector3d po(w.box_pos[0], w.box_pos[1], w.box_pos[2]);
+    if (estimate == "palms") {
+        fitPayloadToPalms(nmpc.params(), w, po, Ro);
+    } else if (estimate == "hybrid") {
+        // x, y, yaw of the box; height, roll, pitch of the palm fit (Z-Y-X angles).
+        Eigen::Vector3d pf;
+        Eigen::Matrix3d Rf;
+        fitPayloadToPalms(nmpc.params(), w, pf, Rf);
+        const double yawBox = std::atan2(Ro(1, 0), Ro(0, 0));
+        const double pitchFit = -std::asin(std::max(-1.0, std::min(1.0, Rf(2, 0))));
+        const double rollFit = std::atan2(Rf(2, 1), Rf(2, 2));
+        Ro = rotZ(yawBox) * Eigen::AngleAxisd(pitchFit, Eigen::Vector3d::UnitY()).toRotationMatrix()
+                          * Eigen::AngleAxisd(rollFit, Eigen::Vector3d::UnitX()).toRotationMatrix();
+        po.z() = pf.z();
+    }
+    for (int i = 0; i < 3; i++) x[54 + i] = po[i];
     for (int col = 0; col < 3; col++)
         for (int row = 0; row < 3; row++) x[57 + 3 * col + row] = Ro(row, col);
     nmpc.projectToGrasp(x);
@@ -201,18 +244,50 @@ static void measuredState(const CoopNMPC& nmpc, const simWorldIPC& w, double yaw
 // the hand pose relative to that state's pelvis, in the heading frame (yaw only),
 // with the height measured from the floor (the policy's hand_pose_command frame).
 // MATLAB hand h = 2r + side; left = side 0.
-static void handCommand(const double x[COOP_NX], int r, coopCommandIPC& cmd)
+// Where each palm should be, in the world, for an NMPC state x.
+// - Orientation: the NMPC's hand frame turned about the fingers' axis (x of the hand frame) by the
+//   scenario's palm tilt: left palm by -tilt, right by +tilt (up-and-in; 90 = palm up). A fixed
+//   rotation in the hand frame, so the NMPC model (palm point positions, rigid grasp) is unchanged.
+// - Position: the NMPC's palm point, moved along the palm's normal (the side the palm faces) by
+//   `offset[h]`: + into the box (squeeze), - away from it (pre-grasp).
+enum PalmMode { PALM_PLAIN, PALM_PREGRASP, PALM_CONTACT };
+
+static Eigen::Matrix3d palmTiltRot(int side, double tilt)
 {
-    const double psi = x[3 * r + 2];
-    const Eigen::Matrix3d RB = rotZ(psi);
+    return Eigen::AngleAxisd(side == 0 ? -tilt : tilt, Eigen::Vector3d::UnitX()).toRotationMatrix();
+}
+
+static void palmTargets(const double x[COOP_NX], const CoopScenario& scen, PalmMode mode,
+                        Eigen::Vector3d pos[4], Eigen::Matrix3d rot[4])
+{
+    for (int h = 0; h < 4; h++) {
+        const int o = 6 + 12 * h;
+        const int side = h % 2;
+        rot[h] = stateRot(x + o + 3) * palmTiltRot(side, scen.palmTilt(h));
+        // Palm normal in the untilted hand frame: the left palm faces -y, the right palm +y.
+        const Eigen::Vector3d n = rot[h] * Eigen::Vector3d(0.0, side == 0 ? -1.0 : 1.0, 0.0);
+        double offset = 0.0;
+        if (mode == PALM_PREGRASP) offset = -scen.pregrasp();
+        if (mode == PALM_CONTACT) offset = scen.squeeze(h);
+        pos[h] = Eigen::Vector3d(x[o], x[o + 1], x[o + 2]) + offset * n;
+    }
+}
+
+// The policy's palm command for robot r (Sec. 2.1 / 9.1 step 3): the palm target relative to the
+// pelvis of state x, in the heading frame (yaw only), height measured from the floor (the
+// policy's hand_pose_command frame). MATLAB hand h = 2r + side; left = side 0.
+static void handCommand(const double x[COOP_NX], int r, coopCommandIPC& cmd, const CoopScenario& scen, PalmMode mode)
+{
+    Eigen::Vector3d pos[4];
+    Eigen::Matrix3d rot[4];
+    palmTargets(x, scen, mode, pos, rot);
+    const Eigen::Matrix3d RB = rotZ(x[3 * r + 2]);
     const Eigen::Vector3d pB(x[3 * r], x[3 * r + 1], 0.0);
     for (int side = 0; side < 2; side++) {
         const int h = 2 * r + side;
-        const int o = 6 + 12 * h;
-        const Eigen::Vector3d pH(x[o], x[o + 1], x[o + 2]);
-        const Eigen::Vector3d xi = RB.transpose() * (pH - pB);   // z stays the height above the floor
+        const Eigen::Vector3d xi = RB.transpose() * (pos[h] - pB);   // z stays the height above the floor
         for (int i = 0; i < 3; i++) cmd.hand_pos[3 * side + i] = xi[i];
-        const Eigen::Quaterniond q(RB.transpose() * stateRot(x + o + 3));
+        const Eigen::Quaterniond q(RB.transpose() * rot[h]);
         cmd.hand_quat[4 * side + 0] = q.w();
         cmd.hand_quat[4 * side + 1] = q.x();
         cmd.hand_quat[4 * side + 2] = q.y();
@@ -220,18 +295,32 @@ static void handCommand(const double x[COOP_NX], int r, coopCommandIPC& cmd)
     }
 }
 
-// Largest palm error to the grasp points of the measured state x (sim palms), [m] and [deg].
-static void palmError(const double x[COOP_NX], const simWorldIPC& w, double& posErr, double& rotErrDeg)
+// Largest error of the sim palms to their targets for state x, [m] and [deg].
+static void palmError(const double x[COOP_NX], const simWorldIPC& w, const CoopScenario& scen, PalmMode mode,
+                      double& posErr, double& rotErrDeg)
 {
+    Eigen::Vector3d pos[4];
+    Eigen::Matrix3d rot[4];
+    palmTargets(x, scen, mode, pos, rot);
     posErr = 0.0;
     rotErrDeg = 0.0;
     for (int h = 0; h < 4; h++) {
-        const int o = 6 + 12 * h;
-        const Eigen::Vector3d d(w.palm_pos[h][0] - x[o], w.palm_pos[h][1] - x[o + 1], w.palm_pos[h][2] - x[o + 2]);
-        posErr = std::max(posErr, d.norm());
-        const Eigen::AngleAxisd e(quatToRot(w.palm_quat[h]).transpose() * stateRot(x + o + 3));
+        posErr = std::max(posErr, (Eigen::Vector3d(w.palm_pos[h][0], w.palm_pos[h][1], w.palm_pos[h][2]) - pos[h]).norm());
+        const Eigen::AngleAxisd e(quatToRot(w.palm_quat[h]).transpose() * rot[h]);
         rotErrDeg = std::max(rotErrDeg, std::fabs(e.angle()) * 180.0 / M_PI);
     }
+}
+
+// Resting box: has it fallen off? Lost when its frame is far from the payload frame fitted to the
+// four palms, or near the floor.
+static bool boxDropped(const CoopNMPCParams& P, const simWorldIPC& w, double& dist)
+{
+    // The box frame sits on the payload frame fitted to the four palms while the box is held.
+    Eigen::Vector3d po;
+    Eigen::Matrix3d Ro;
+    fitPayloadToPalms(P, w, po, Ro);
+    dist = (po - Eigen::Vector3d(w.box_pos[0], w.box_pos[1], w.box_pos[2])).norm();
+    return dist > 0.15 || w.box_pos[2] < 0.5;
 }
 
 // Extra log columns of sim runs (see plot_coop_nmpc_log.m, figure 6).
@@ -243,6 +332,14 @@ static std::vector<std::string> simExtraNames()
     n.push_back("box_tilt_deg");
     n.push_back("pelvis_z_1");
     n.push_back("pelvis_z_2");
+    // Contact forces on the box per hand (normal, friction), from anything else, and how far the
+    // box frame is from the palms' centroid (0 while it rests as placed; it grows when it slides).
+    for (const char* h : {"1L", "1R", "2L", "2R"}) n.push_back(std::string("fn_") + h);
+    for (const char* h : {"1L", "1R", "2L", "2R"}) n.push_back(std::string("ft_") + h);
+    n.push_back("fn_other");
+    n.push_back("box_slip");
+    for (const char* h : {"1L", "1R", "2L", "2R"}) n.push_back(std::string("tape_f_") + h);
+    for (const char* h : {"1L", "1R", "2L", "2R"}) n.push_back(std::string("tape_broken_") + h);
     // Arms: the palm pose commanded to the policy (pelvis heading frame, height above the floor)
     // and the palm pose reached, measured in the same frame.
     for (const char* h : {"1L", "1R", "2L", "2R"}) {
@@ -255,7 +352,8 @@ static std::vector<std::string> simExtraNames()
     return n;
 }
 
-static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_NX], const coopCommandIPC hands[2])
+static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_NX], const coopCommandIPC hands[2],
+                                     const CoopNMPCParams& P)
 {
     std::vector<double> e;
     for (int r = 0; r < 2; r++) {
@@ -271,6 +369,14 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
     e.push_back(std::acos(std::min(1.0, std::max(-1.0, zBox.z()))) * 180.0 / M_PI);
     e.push_back(w.pelvis_pos[0][2]);
     e.push_back(w.pelvis_pos[1][2]);
+    for (int h = 0; h < 4; h++) e.push_back(w.hand_fn[h]);
+    for (int h = 0; h < 4; h++) e.push_back(w.hand_ft[h]);
+    e.push_back(w.other_fn);
+    double slip;
+    boxDropped(P, w, slip);
+    e.push_back(slip);
+    for (int h = 0; h < 4; h++) e.push_back(w.tape_force[h]);
+    for (int h = 0; h < 4; h++) e.push_back(w.tape_broken[h]);
     for (int r = 0; r < 2; r++) {
         // Measured pelvis frame: yaw only, origin at the pelvis, height above the floor.
         const Eigen::Matrix3d RB = rotZ(quatYaw(w.pelvis_quat[r]));
@@ -308,6 +414,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
     const double graspWaitMaxS = 10.0;    // weld anyway after this long (with a warning)
     const double settleS = 1.0;           // after the weld: hold, let the box settle
     const double statusTimeoutS = 0.5;    // a g1_ctrl that stops reporting has left
+    // Resting box (scenario sim_grasp: rest): palms first 4 cm under the box, then up to it.
+    const bool resting = scen.restingBox();
+    const double liftS = 1.5;             // palms up to the box before its stand is released
 
     if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
         std::cerr << "Start the simulator first (unitree_mujoco_multi -s .../scene_two_g1_coop.xml)" << std::endl;
@@ -326,8 +435,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
     std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC). "
               << "Then RB + A to grasp the box and start." << std::endl;
 
-    enum Stage { WAIT, APPROACH, GRASP, RUN, DONE };
-    const char* stageNames[] = {"WAIT", "APPROACH", "GRASP (settling)", "RUN", "DONE"};
+    enum Stage { WAIT, APPROACH, LIFT, GRASP, RUN, DONE };
+    const char* stageNames[] = {"WAIT", "APPROACH", "LIFT (palms up to the box)", "GRASP (settling)", "RUN", "DONE"};
     Stage stage = WAIT;
     double stageStart = ipc_coop_nmpc::coopNow();
     double goSince = -1.0;
@@ -374,7 +483,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
 
         // 2. Measurement: bases and box from the simulator, hands on the grasps.
         ipc_sim_multi_g1::readWorld(world);
-        measuredState(nmpc, world, yawPrev, x);
+        measuredState(nmpc, world, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
 
         // 3. Phase logic.
         if (stage == WAIT) {
@@ -382,8 +491,11 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
             if (bothIn) setStage(APPROACH);
         } else if (stage == APPROACH) {
             // Hands to the grasp points of the box on its stand, relative to each measured pelvis.
+            // Resting box: first pregrasp_m away from the box along each palm's normal, so the hands
+            // come in without touching it.
+            const PalmMode approachMode = resting ? PALM_PREGRASP : PALM_PLAIN;
             for (int r = 0; r < 2; r++) {
-                handCommand(x, r, hands[r]);
+                handCommand(x, r, hands[r], scen, approachMode);
                 publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
             }
             if (!bothIn) {
@@ -392,16 +504,21 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
             } else if (go && now - stageStart >= approachMinS) {
                 if (goSince < 0.0) goSince = now;
                 double pe, re;
-                palmError(x, world, pe, re);
+                palmError(x, world, scen, approachMode, pe, re);
                 const bool close = pe < graspTolM && re < graspTolDeg;
                 if (close || now - goSince > graspWaitMaxS) {
-                    std::printf("[coop] grasp: palms within %.1f cm / %.1f deg of the grasp points%s\n",
-                                100 * pe, re, close ? "" : "  (WARNING: tolerance not met, welding anyway)");
-                    simRequestIPC req{};
-                    ipc_sim_multi_g1::readRequest(req);
-                    req.grasp_request = 1;
-                    ipc_sim_multi_g1::writeRequest(req);
-                    setStage(GRASP);
+                    std::printf("[coop] grasp: palms within %.1f cm / %.1f deg of the %s%s\n", 100 * pe, re,
+                                resting ? "pre-grasp poses" : "grasp points",
+                                close ? "" : "  (WARNING: tolerance not met, going on anyway)");
+                    if (resting) {
+                        setStage(LIFT);
+                    } else {
+                        simRequestIPC req{};
+                        ipc_sim_multi_g1::readRequest(req);
+                        req.grasp_request = 1;
+                        ipc_sim_multi_g1::writeRequest(req);
+                        setStage(GRASP);
+                    }
                 } else if (now >= nextPrint) {
                     std::printf("[coop] waiting for the palms: %.1f cm / %.1f deg from the grasp points\n", 100 * pe, re);
                     nextPrint = now + 1.0;
@@ -410,17 +527,42 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
                 std::printf("[coop] start pressed, hands still moving (%.1f s)\n", now - stageStart);
                 nextPrint = now + 1.0;
             }
+        } else if (stage == LIFT) {
+            // Resting box: palms up to the grasp points under the box (still on its stand), then
+            // release the stand: from then on only contact and friction hold the box.
+            for (int r = 0; r < 2; r++) {
+                handCommand(x, r, hands[r], scen, PALM_CONTACT);
+                publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
+            }
+            if (!bothIn) {
+                setStage(DONE);
+            } else if (now - stageStart >= liftS) {
+                double fn = 0.0;
+                for (int k = 0; k < 4; k++) fn += world.hand_fn[k];
+                std::printf("[coop] palms under the box: contact force %.1f N (%.1f %.1f %.1f %.1f): releasing the stand\n",
+                            fn, world.hand_fn[0], world.hand_fn[1], world.hand_fn[2], world.hand_fn[3]);
+                simRequestIPC req{};
+                ipc_sim_multi_g1::readRequest(req);
+                req.grasp_request = 1;
+                ipc_sim_multi_g1::writeRequest(req);
+                setStage(GRASP);
+            }
         } else if (stage == GRASP) {
             // Box welded: keep the last approach targets while it settles, then start the NMPC.
             // (Re-commanding the measured box pose here would add the policy's palm tracking
             // bias every step: the box crept up 3.6 cm in 1 s that way.)
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
-            if (!bothIn) {
+            double slip;
+            if (resting && world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
+                std::printf("[coop] the box fell while settling (%.2f m from the palms): stopping\n", slip);
+                setStage(DONE);
+            } else if (!bothIn) {
                 setStage(DONE);
             } else if (world.grasp_active && now - stageStart >= settleS) {
                 logFile = logPath("sim_" + scen.name());
                 log.open(logFile, nh, simExtraNames());
                 scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
+                scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
                 scen.resetSlots();
                 nmpc.reset();
                 tRun0 = now;
@@ -432,11 +574,14 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
             }
         } else if (stage == RUN) {
             const double t = now - tRun0;
-            if (!bothIn || t >= scen.tsim()) {
+            double slip = 0.0;
+            const bool dropped = resting && boxDropped(nmpc.params(), world, slip);
+            if (!bothIn || t >= scen.tsim() || dropped) {
                 if (!bothIn) std::cout << "[coop] a robot left CoopNMPC: stopping both" << std::endl;
+                if (dropped) std::printf("[coop] t = %.1f s: THE BOX FELL (%.2f m from the palms): stopping both\n", t, slip);
                 scen.reference(t, ref0);
                 nmpc.barriers(x, obs, h.data());
-                const std::vector<double> e = simExtras(world, x, hands);
+                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
                 log.write(t, -1, 0.0, 0, x, nullptr, h.data(), 0.0, ref0, e.data());
                 log.close();
                 setStage(DONE);
@@ -454,7 +599,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
                 double x1[COOP_NX];
                 nmpc.predictedState(1, x1);
                 for (int r = 0; r < 2; r++) {
-                    handCommand(x1, r, hands[r]);
+                    handCommand(x1, r, hands[r], scen, resting ? PALM_CONTACT : PALM_PLAIN);
                     publish(r, COOP_PHASE_RUN, u0 + 15 * r, hands[r]);
                 }
                 // log: measured state, applied input, barriers, model grasp residual, reference
@@ -462,14 +607,14 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
                 nmpc.model(x, u0, xp);
                 nmpc.barriers(x, obs, h.data());
                 scen.reference(t, ref0);
-                const std::vector<double> e = simExtras(world, x, hands);
+                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
                 log.write(t, ok ? 1 : 0, nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0, h.data(),
                           nmpc.graspResidualInf(xp), ref0, e.data());
                 if (now >= nextPrint) {
                     double hmin = 1e9;
                     for (double v : h) hmin = std::min(hmin, v);
                     double pe, re;
-                    palmError(x, world, pe, re);
+                    palmError(x, world, scen, resting ? PALM_CONTACT : PALM_PLAIN, pe, re);
                     std::printf("t = %5.1f s | solve %4.0f ms | min h = %+.3f | payload (%.2f, %.2f, %.3f) | "
                                 "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm\n",
                                 t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe);
@@ -550,8 +695,9 @@ int main(int argc, char** argv)
         scenario = std::string(SCENARIO_DIR) + "/" + scenario + ".yaml";
     }
 
-    CoopNMPC nmpc("./g1_coop_nmpc_nlp.so", "./g1_coop_nmpc_funcs.so", linearSolver);
-    CoopScenario scen(scenario, nmpc.params().po0);
+    CoopScenario scen(scenario, defaultCoopNMPCParams().po0);
+    const std::string sfx = layoutSuffix(scen.layout());   // each grasp layout has its own solver files
+    CoopNMPC nmpc("./g1_coop_nmpc_nlp" + sfx + ".so", "./g1_coop_nmpc_funcs" + sfx + ".so", linearSolver, scen.layout());
     if (ideal) {
         return runIdeal(nmpc, scen);
     }

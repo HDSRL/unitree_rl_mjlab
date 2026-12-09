@@ -19,6 +19,7 @@
 // vec(R) stacks the COLUMNS of R (MATLAB's R(:)), so R(row, col) = vecR[3 * col + row].
 
 #include <cmath>
+#include <string>
 
 #define COOP_NX 66      // state size
 #define COOP_NU 36      // input size
@@ -58,6 +59,8 @@ struct CoopNMPCParams
     double rhoH, rhoT, delI;          // Type I
     double a[4][3];                   // Type II payload sphere centers (payload frame), one row per sphere
     double rhom, delII;
+    double rhomV;                     // vertical half-size of each payload piece (= rhom: the advisor's
+                                      // spheres; smaller: flattened ellipsoids for a flat box)
     double delIII;                    // Type III
     bool useBaseCbf;                  // Type V: base-obstacle, base-base
     double rhoB, delV;
@@ -137,6 +140,7 @@ inline CoopNMPCParams defaultCoopNMPCParams()
                             {-0.125, -0.10, 0.0}};
     for (int m = 0; m < 4; m++) for (int i = 0; i < 3; i++) P.a[m][i] = a[m][i];
     P.rhom = 0.17; P.delII = 0.05;
+    P.rhomV = P.rhom;                 // spheres, as in g1_params.m
     P.delIII = 0.05;
     P.useBaseCbf = true;
     P.rhoB = 0.25; P.delV = 0.05;
@@ -168,6 +172,53 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     P.ipoptMaxIter = 50;
     P.ipoptTol = 1e-4;
     return P;
+}
+
+// Grasp layouts: where each palm sits on the box (r, in the payload frame) and where each hand
+// prefers to be relative to its pelvis (xibar). "advisor" = g1_params.m (all palms on the box
+// corners, facing each other). "side_palm" = rubber dummy hands, no grasp: each robot presses its
+// LEFT palm on a long side face of the box and holds its RIGHT palm up under the box (the palm
+// turn is done by the coordinator, palm_tilt_deg in the scenario; the NMPC's hand frame is
+// unchanged). Box 0.58 x 0.31 x 0.10 m; the rubber palm surface is 4.5 cm from the palm point.
+// Each layout has its own solver files: g1_coop_nmpc_nlp_<layout>.so ("advisor": no suffix).
+inline bool applyGraspLayout(CoopNMPCParams& P, const std::string& layout)
+{
+    if (layout == "advisor") return true;
+    if (layout == "tape") {
+        // Taped cradle box (advisor_tape.yaml): grasp points as g1_params.m, but the payload's
+        // collision pieces (Type II) sit at the box, 0.105 m above the palm plane (the payload
+        // frame), and are flattened ellipsoids, 0.215 m wide and 0.10 m tall: together they cover
+        // the whole 0.56 x 0.40 x 0.10 m box, corners included, without the 12 cm of extra height
+        // of the placeholder 0.17 m spheres (needed to pass over or under an obstacle).
+        for (int m = 0; m < 4; m++) P.a[m][2] = 0.105;
+        P.rhom = 0.215;
+        P.rhomV = 0.10;
+        P.delII = 0.05;                   // 3 cm left only 0.2-0.6 cm over a post with the real robots
+        return true;
+    }
+    if (layout == "side_palm") {
+        const double r[4][3] = {{-0.25,  0.20,  0.0},     // A left:  on the +y side face
+                                {-0.25, -0.08, -0.095},   // A right: palm up under the box (4.5 cm palm + 5 cm half height)
+                                { 0.25, -0.20,  0.0},     // B left:  on the -y side face
+                                { 0.25,  0.08, -0.095}};  // B right: palm up under the box
+        for (int h = 0; h < 4; h++) {
+            for (int i = 0; i < 3; i++) P.r[h][i] = r[h][i];
+            // Preferred pelvis-relative pose = this grasp with the pelvis 0.6 m from the box center
+            // (as in g1_params.m): x 0.35, lateral and height from r. In each robot's own frame the
+            // left hand is at +y; height relative to zbar (0.75) with the box at 0.85.
+            const double lateral = (h % 2 == 0) ? std::fabs(r[h][1]) : -std::fabs(r[h][1]);
+            P.xibar[h][0] = 0.35;
+            P.xibar[h][1] = lateral;
+            P.xibar[h][2] = 0.10 + r[h][2];
+        }
+        return true;
+    }
+    return false;
+}
+
+inline std::string layoutSuffix(const std::string& layout)
+{
+    return layout == "advisor" ? std::string("") : "_" + layout;
 }
 
 #endif

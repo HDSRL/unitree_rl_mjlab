@@ -78,7 +78,14 @@ struct simWorldIPC
   int has_box;                          // 1 if the scene has the payload box (scene_two_g1_coop.xml)
   double box_pos[3];
   double box_quat[4];
-  int grasp_active;                     // 1 while the palms are welded to the box
+  int grasp_active;                     // 1 while the palms are welded to the box (or, with a resting
+                                        // box, once its stand is released)
+  int grasp_welds;                      // 1: the scene welds the palms to the box; 0: the box only rests on them
+  double hand_fn[4];                    // contact force on the box from each hand (NMPC order), normal [N]
+  double hand_ft[4];                    // ... and tangential (friction) [N]
+  double other_fn;                      // normal force on the box from anything else (arms, bodies, floor) [N]
+  double tape_force[4];                 // force carried by each hand's tape (scene with tape welds) [N]
+  int tape_broken[4];                   // 1 once that tape tore (force above the scene's tape_limit_N)
   double sim_time;
   uint64_t seq;
 };
@@ -105,8 +112,8 @@ struct simDataIPCBlock
 namespace ipc_sim_multi_g1 {
 
 constexpr uint32_t kMagic = 0x4731534d;  // "G1SM"
-constexpr uint32_t kVersion = 2;   // 2: world poses and requests (two G1s + box)
-constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v2";  // _v2: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
+constexpr uint32_t kVersion = 4;   // 2: world poses and requests (two G1s + box); 3: contact forces; 4: tape
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v4";  // _v4: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
 
 // This process's handle to the shared block (same as IPCContext in the A1 code).
 // "ctx" below is short for context. Every process has its own one.

@@ -53,16 +53,47 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     if (root["obstacles"]) {
         for (const auto& o : root["obstacles"]) {
             const std::vector<double> v = o.as<std::vector<double>>();
-            if (v.size() != 4 || v[3] <= 0.0) {
-                std::cerr << "CoopScenario: each obstacle is [x, y, z, radius > 0]" << std::endl;
+            // Optional 5th number: 1 = hanging from above (drawn differently; same barrier).
+            if ((v.size() != 4 && v.size() != 5) || v[3] <= 0.0) {
+                std::cerr << "CoopScenario: each obstacle is [x, y, z, radius > 0] or [x, y, z, radius, hanging]" << std::endl;
                 exit(1);
             }
-            obs_.push_back(v);
+            obs_.push_back({v[0], v[1], v[2], v[3]});
         }
     }
+    simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "rigid";
+    layout_ = root["nmpc_layout"] ? root["nmpc_layout"].as<std::string>() : "advisor";
+    // Per hand (order 1L 1R 2L 2R) or one number for all four.
+    auto perHand = [&](const char* key, double scale, double fallback, double out[4]) {
+        for (int h = 0; h < 4; h++) out[h] = fallback;
+        if (!root[key]) return;
+        if (root[key].IsSequence()) {
+            const std::vector<double> v = root[key].as<std::vector<double>>();
+            if (v.size() != 4) {
+                std::cerr << "CoopScenario: " << key << " needs 4 numbers (1L 1R 2L 2R) or one" << std::endl;
+                exit(1);
+            }
+            for (int h = 0; h < 4; h++) out[h] = v[h] * scale;
+        } else {
+            for (int h = 0; h < 4; h++) out[h] = root[key].as<double>() * scale;
+        }
+    };
+    perHand("palm_tilt_deg", M_PI / 180.0, 0.0, palmTilt_);
+    perHand("squeeze_m", 1.0, 0.0, squeeze_);
+    pregrasp_ = root["pregrasp_m"] ? root["pregrasp_m"].as<double>() : (simGrasp_ == "rest" ? 0.04 : 0.0);
+    if (root["sim_box"] && root["sim_box"]["half"]) simBoxHalf_ = root["sim_box"]["half"].as<std::vector<double>>();
+    estimate_ = root["payload_estimate"] ? root["payload_estimate"].as<std::string>() : "palms";
+    if (estimate_ != "palms" && estimate_ != "box" && estimate_ != "hybrid") {
+        std::cerr << "CoopScenario: payload_estimate is palms, box or hybrid" << std::endl;
+        exit(1);
+    }
+    if (simGrasp_ != "rest" && simGrasp_ != "tape") estimate_ = "box";
     resetSlots();
-    std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s\n",
-                name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_);
+    std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s, grasp %s, layout %s\n"
+                "  palm tilt %.0f %.0f %.0f %.0f deg, squeeze %.3f %.3f %.3f %.3f m, pre-grasp %.3f m\n",
+                name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_, simGrasp_.c_str(), layout_.c_str(),
+                palmTilt_[0] * 180 / M_PI, palmTilt_[1] * 180 / M_PI, palmTilt_[2] * 180 / M_PI, palmTilt_[3] * 180 / M_PI,
+                squeeze_[0], squeeze_[1], squeeze_[2], squeeze_[3], pregrasp_);
 }
 
 double CoopScenario::referenceDuration() const
@@ -189,4 +220,17 @@ void CoopScenario::writeObstacleFile(const std::string& path) const
     std::ofstream f(path);
     f << "x,y,z,radius\n";
     for (const auto& o : obs_) f << o[0] << "," << o[1] << "," << o[2] << "," << o[3] << "\n";
+}
+
+void CoopScenario::writeLayoutFile(const std::string& path, const CoopNMPCParams& P) const
+{
+    std::ofstream f(path);
+    f << "hand,rx,ry,rz,xibar_x,xibar_y,xibar_z,box_hx,box_hy,box_hz\n";
+    for (int h = 0; h < 4; h++) {
+        f << h + 1;
+        for (int i = 0; i < 3; i++) f << "," << P.r[h][i];
+        for (int i = 0; i < 3; i++) f << "," << P.xibar[h][i];
+        for (int i = 0; i < 3; i++) f << "," << (simBoxHalf_.size() == 3 ? simBoxHalf_[i] : P.box[i]);
+        f << "\n";
+    }
 }

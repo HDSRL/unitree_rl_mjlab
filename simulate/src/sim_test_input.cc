@@ -4,6 +4,8 @@
 // gamepad thread to stop overwriting them), exactly what SharedGamepad would write.
 //
 //   ./sim_test_input press LT+up [hold_s]   hold the buttons (default 0.3 s), then release
+//   ./sim_test_input stick LX LY RX DUR_S    hold the sticks (-1..1) for DUR_S seconds, then centre them
+//                                          (Velocity: LY = forward speed, -LX = sideways, -RX = turn)
 //   ./sim_test_input bands_lower            lower both elastic bands until the feet stand (key 8)
 //   ./sim_test_input bands_off              switch both elastic bands off (key 9)
 //   ./sim_test_input gamepad                give the joystick slots back to the real gamepad
@@ -48,7 +50,7 @@ static void writeBoth(const simJoystickIPC& js)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::cerr << "Usage: sim_test_input press LT+up [hold_s] | bands_lower | bands_off | gamepad" << std::endl;
+        std::cerr << "Usage: sim_test_input press LT+up [hold_s] | stick LX LY RX DUR_S | bands_lower | bands_off | gamepad" << std::endl;
         return 1;
     }
     if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
@@ -87,6 +89,19 @@ int main(int argc, char** argv)
         usleep(static_cast<useconds_t>(hold * 1e6));
         writeBoth(none);
         std::cout << "pressed " << argv[2] << " for " << hold << " s" << std::endl;
+    } else if (cmd == "stick" && argc >= 6) {
+        simJoystickIPC js{};
+        js.lx = std::atof(argv[2]);
+        js.ly = std::atof(argv[3]);
+        js.rx = std::atof(argv[4]);
+        const double dur = std::atof(argv[5]);
+        req.joystick_override = 1;
+        ipc_sim_multi_g1::writeRequest(req);
+        writeBoth(js);
+        usleep(static_cast<useconds_t>(dur * 1e6));
+        simJoystickIPC none{};
+        writeBoth(none);
+        std::cout << "sticks lx " << js.lx << " ly " << js.ly << " rx " << js.rx << " for " << dur << " s" << std::endl;
     } else if (cmd == "bands_lower") {
         req.band_request = 1;
         ipc_sim_multi_g1::writeRequest(req);

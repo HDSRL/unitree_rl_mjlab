@@ -45,9 +45,14 @@ static void requireFile(const std::string& path)
     }
 }
 
-CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver)
+CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver,
+                   const std::string& layout)
 {
     params_ = defaultCoopNMPCParams();
+    if (!applyGraspLayout(params_, layout)) {
+        std::cerr << "CoopNMPC: unknown grasp layout " << layout << std::endl;
+        exit(1);
+    }
     requireFile(nlpLib);
     requireFile(funcLib);
 
