@@ -107,3 +107,6 @@ Compare every new policy with the previous one on the same tests. All run in mjl
 On hardware (gantry first, hand on the e-stop), check the logged arm shake in the
 10-25 Hz band (`plot_deployment.py` report and the analysis scripts): v2.2 showed
 2.1 rad/s while gliding, v2.4 0.25-0.53 rad/s, sim 0.15 rad/s.
+
+Every hardware session and its results go into [hardware_log.md](hardware_log.md);
+`scripts/compare_hardware_runs.py` makes its comparison tables.
