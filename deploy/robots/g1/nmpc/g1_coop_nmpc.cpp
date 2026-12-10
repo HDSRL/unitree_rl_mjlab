@@ -325,6 +325,36 @@ static bool boxDropped(const CoopNMPCParams& P, const simWorldIPC& w, double& di
 }
 
 // Extra log columns of sim runs (see plot_coop_nmpc_log.m, figure 6).
+// Palms measured by each robot's forward kinematics (g1_ctrl status: heading frame, z from the
+// floor), turned into the world with that robot's pelvis x, y, yaw (sim ground truth now, mocap on
+// hardware): p_world = [x, y, 0] + Rz(yaw) p_heading, R_world = Rz(yaw) R_heading. The exact
+// inverse of handCommand(), so a constant pelvis error cancels within each robot's own loop.
+// The palm measurement of the coordinator; the log also compares it with the simulator's palms.
+struct FkPalms
+{
+    bool valid[4] = {false, false, false, false};
+    Eigen::Vector3d pos[4];
+    Eigen::Matrix3d rot[4];
+};
+static FkPalms g_fk;   // this cycle's FK palms (one coordinator thread; read by simExtras)
+
+static void fkPalmsToWorld(const coopStatusIPC st[2], const simWorldIPC& w, FkPalms& fk)
+{
+    for (int r = 0; r < 2; r++) {
+        const Eigen::Matrix3d Rz = rotZ(quatYaw(w.pelvis_quat[r]));
+        const Eigen::Vector3d pB(w.pelvis_pos[r][0], w.pelvis_pos[r][1], 0.0);
+        for (int side = 0; side < 2; side++) {
+            const int h = 2 * r + side;
+            fk.valid[h] = st[r].palm_valid == 1;
+            if (!fk.valid[h]) continue;
+            const double* p = st[r].palm_pos + 3 * side;
+            const double* q = st[r].palm_quat + 4 * side;
+            fk.pos[h] = pB + Rz * Eigen::Vector3d(p[0], p[1], p[2]);   // z: height above the floor
+            fk.rot[h] = Rz * Eigen::Quaterniond(q[0], q[1], q[2], q[3]).normalized().toRotationMatrix();
+        }
+    }
+}
+
 static std::vector<std::string> simExtraNames()
 {
     std::vector<std::string> n = {"vmeas_1x", "vmeas_1y", "wmeas_1z", "vmeas_2x", "vmeas_2y", "wmeas_2z"};
@@ -350,6 +380,10 @@ static std::vector<std::string> simExtraNames()
             }
         }
     }
+    // Forward-kinematics palms (from g1_ctrl) minus the simulator's palms: world x, y, z [m] and
+    // the rotation angle between them [deg]. NaN while a robot sends no palms.
+    for (const char* h : {"1L", "1R", "2L", "2R"})
+        for (const char* a : {"dx", "dy", "dz", "drot"}) n.push_back(std::string("fk_") + h + "_" + a);
     return n;
 }
 
@@ -392,6 +426,15 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
             for (int i = 0; i < 3; i++) e.push_back(rel[i]);
             e.push_back(q.w()); e.push_back(q.x()); e.push_back(q.y()); e.push_back(q.z());
         }
+    }
+    for (int h = 0; h < 4; h++) {
+        if (!g_fk.valid[h]) {
+            for (int i = 0; i < 4; i++) e.push_back(std::nan(""));
+            continue;
+        }
+        for (int i = 0; i < 3; i++) e.push_back(g_fk.pos[h][i] - w.palm_pos[h][i]);
+        const Eigen::AngleAxisd d(quatToRot(w.palm_quat[h]).transpose() * g_fk.rot[h]);
+        e.push_back(std::fabs(d.angle()) * 180.0 / M_PI);
     }
     return e;
 }
@@ -542,17 +585,29 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         // 1. Who is in CoopNMPC (fresh status)? Did someone press start?
         bool in[2];
         bool go = false;
+        coopStatusIPC st[2] = {};
         for (int r = 0; r < 2; r++) {
-            coopStatusIPC st{};
-            ipc_coop_nmpc::readStatus(r, st);
-            in[r] = st.in_coop_state == 1 && (now - st.stamp) < statusTimeoutS;
-            go = go || (in[r] && st.go_request == 1);
+            ipc_coop_nmpc::readStatus(r, st[r]);
+            in[r] = st[r].in_coop_state == 1 && (now - st[r].stamp) < statusTimeoutS;
+            go = go || (in[r] && st[r].go_request == 1);
+            if (!in[r]) st[r].palm_valid = 0;          // stale palms are no measurement
         }
         const bool bothIn = in[0] && in[1];
 
         // 2. Measurement: bases and box from the simulator, hands on the grasps.
         ipc_sim_multi_g1::readWorld(world);
         simWorldIPC meas = world;              // what the sensors would report: truth + noise
+        // Palms as on hardware: each robot's forward kinematics (g1_ctrl status) placed with its
+        // pelvis pose (here the simulator's, later mocap). Only a robot that sends no palms yet
+        // (not in CoopNMPC) keeps the simulator's palm; the log compares the two (fk_*).
+        fkPalmsToWorld(st, world, g_fk);
+        for (int h = 0; h < 4; h++) {
+            if (!g_fk.valid[h]) continue;
+            const Eigen::Quaterniond q(g_fk.rot[h]);
+            for (int i = 0; i < 3; i++) meas.palm_pos[h][i] = g_fk.pos[h][i];
+            meas.palm_quat[h][0] = q.w(); meas.palm_quat[h][1] = q.x();
+            meas.palm_quat[h][2] = q.y(); meas.palm_quat[h][3] = q.z();
+        }
         noise.apply(meas);
         measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
 
@@ -837,7 +892,7 @@ int main(int argc, char** argv)
     if (ideal) {
         return runIdeal(nmpc, scen);
     }
-    std::printf("Payload estimate: %s\n", scen.estimate().c_str());
+    std::printf("Payload estimate: %s | palms: forward kinematics (g1_ctrl) + pelvis pose\n", scen.estimate().c_str());
     if (noise.on()) {
         std::printf("Measurement noise (1 sigma): palm %.1f cm + bias %.1f cm (per palm, fixed) | "
                     "base %.1f cm, %.1f deg | box %.1f cm, %.1f deg | seed %u\n",

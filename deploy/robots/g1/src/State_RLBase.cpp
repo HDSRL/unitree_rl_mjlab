@@ -537,6 +537,11 @@ void State_RLBase::coop_update()
     status.in_coop_state = 1;
     status.go_request = coop_go_pressed_ ? 1 : 0;
     status.stamp = now;
+    if (env->palm_meas_pos.size() == 6 && env->palm_meas_quat.size() == 8) {  // from the last policy step
+        status.palm_valid = 1;
+        for (int i = 0; i < 6; i++) status.palm_pos[i] = env->palm_meas_pos[i];
+        for (int i = 0; i < 8; i++) status.palm_quat[i] = env->palm_meas_quat[i];
+    }
     ipc_coop_nmpc::writeStatus(coop_robot_, status);
 
     // 3. This robot's command, used only while fresh.

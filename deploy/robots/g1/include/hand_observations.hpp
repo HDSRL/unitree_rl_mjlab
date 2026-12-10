@@ -159,14 +159,11 @@ inline std::vector<std::string> policyJointNames()
         "right_elbow_joint", "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint"};
 }
 
-// How far each palm is from its target: 24 numbers, 12 per hand (left, then right):
-//   [0:3]   position error = target - palm [m], heading frame
-//   [3:6]   tanh(100 * position error): magnifies small errors, saturates at +-1
-//   [6:12]  rotation error as 6D: R_palm^T * R_target, the rotation still needed,
-//           seen from the palm. Aligned -> 1 0 0 0 1 0
-// Kept separate from the observation below so it can be tested without a robot.
-inline std::vector<float> computeHandPoseError(const PalmKinematics& fk, const Eigen::Quaternionf& rootQuat,
-    const std::vector<float>& handTarget, const std::vector<float>& handTargetQuat, float footSiteHeight)
+// Where the palms are, in the policy's heading frame: pelvis tilt from the IMU (roll and pitch;
+// yaw removed), origin above the pelvis, z measured from the floor (the lower foot stands on it).
+// The frame of the hand targets. Also sent to the coordinator (CoopNMPC) as the measured palms.
+inline void palmsInHeadingFrame(const PalmKinematics& fk, const Eigen::Quaternionf& rootQuat, float footSiteHeight,
+                                Eigen::Vector3d palmPos[2], Eigen::Matrix3d palmRot[2])
 {
     // 1. Pelvis tilt from the IMU: roll and pitch only. The heading frame removes the
     //    yaw (both target and palm are relative to the robot's own heading).
@@ -184,12 +181,33 @@ inline std::vector<float> computeHandPoseError(const PalmKinematics& fk, const E
     double rightFootZ = (R * fk.footPos[1]).z();
     double pelvisHeight = footSiteHeight - std::min(leftFootZ, rightFootZ);
 
-    // 3. One hand at a time.
+    // 3. Each palm, turned into the heading frame and measured from the floor.
+    for (int h = 0; h < 2; h++) {
+        palmPos[h] = R * fk.palmPos[h];
+        palmPos[h].z() += pelvisHeight;
+        palmRot[h] = R * fk.palmRot[h];
+    }
+}
+
+// How far each palm is from its target: 24 numbers, 12 per hand (left, then right):
+//   [0:3]   position error = target - palm [m], heading frame
+//   [3:6]   tanh(100 * position error): magnifies small errors, saturates at +-1
+//   [6:12]  rotation error as 6D: R_palm^T * R_target, the rotation still needed,
+//           seen from the palm. Aligned -> 1 0 0 0 1 0
+// Kept separate from the observation below so it can be tested without a robot.
+inline std::vector<float> computeHandPoseError(const PalmKinematics& fk, const Eigen::Quaternionf& rootQuat,
+    const std::vector<float>& handTarget, const std::vector<float>& handTargetQuat, float footSiteHeight)
+{
+    // Palms in the heading frame (the frame of the targets).
+    Eigen::Vector3d palmPosH[2];
+    Eigen::Matrix3d palmRotH[2];
+    palmsInHeadingFrame(fk, rootQuat, footSiteHeight, palmPosH, palmRotH);
+
+    // One hand at a time.
     std::vector<float> obs;
     for (int h = 0; h < 2; h++) {
-        Eigen::Vector3d palmPos = R * fk.palmPos[h];  // turned into the heading frame
-        palmPos.z() += pelvisHeight;                 // measured from the floor
-        Eigen::Matrix3d palmRot = R * fk.palmRot[h];  // same turn for the orientation
+        const Eigen::Vector3d& palmPos = palmPosH[h];
+        const Eigen::Matrix3d& palmRot = palmRotH[h];
 
         Eigen::Vector3d targetPos(handTarget[3 * h], handTarget[3 * h + 1], handTarget[3 * h + 2]);
         Eigen::Matrix3d targetRot = readQuat(handTargetQuat, 4 * h).toRotationMatrix().cast<double>();
@@ -229,8 +247,25 @@ REGISTER_OBSERVATION(hand_pose_error)
     static PalmKinematics fk(modelPath, jointNames);
 
     fk.compute(env->robot->data.joint_pos);
+    const float footSiteHeight = params["foot_site_height"].as<float>();
+
+    // Keep the measured palms for the coordinator (CoopNMPC status): heading frame, z from the floor.
+    Eigen::Vector3d palmPos[2];
+    Eigen::Matrix3d palmRot[2];
+    palmsInHeadingFrame(fk, env->robot->data.root_quat_w, footSiteHeight, palmPos, palmRot);
+    env->palm_meas_pos.resize(6);
+    env->palm_meas_quat.resize(8);
+    for (int h = 0; h < 2; h++) {
+        const Eigen::Quaterniond pq(palmRot[h]);
+        for (int i = 0; i < 3; i++) env->palm_meas_pos[3 * h + i] = static_cast<float>(palmPos[h][i]);
+        env->palm_meas_quat[4 * h + 0] = static_cast<float>(pq.w());
+        env->palm_meas_quat[4 * h + 1] = static_cast<float>(pq.x());
+        env->palm_meas_quat[4 * h + 2] = static_cast<float>(pq.y());
+        env->palm_meas_quat[4 * h + 3] = static_cast<float>(pq.z());
+    }
+
     return computeHandPoseError(fk, env->robot->data.root_quat_w, env->hand_target, env->hand_target_quat,
-                                params["foot_site_height"].as<float>());
+                                footSiteHeight);
 }
 
 

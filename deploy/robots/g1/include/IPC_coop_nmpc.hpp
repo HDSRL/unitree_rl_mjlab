@@ -46,6 +46,10 @@ struct coopStatusIPC
   int in_coop_state;      // 1 while the FSM is in CoopNMPC
   int go_request;         // 1 after the start button was pressed in CoopNMPC (cleared on entry)
   double stamp;           // monotonic clock [s], refreshed every policy step while in CoopNMPC
+  int palm_valid;         // 1 when palm_pos / palm_quat hold a measurement
+  double palm_pos[6];     // measured palms (forward kinematics): L xyz, R xyz [m], policy
+                          // heading frame, z from the floor; the frame of cmd.hand_pos
+  double palm_quat[8];    // L w x y z, R w x y z, same frame
 };
 
 struct coopDataIPCBlock
@@ -61,7 +65,7 @@ struct coopDataIPCBlock
 namespace ipc_coop_nmpc {
 
 constexpr uint32_t kMagic = 0x47314350;  // "G1CP"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;   // 2: status carries the measured palms
 constexpr const char kDefaultShmName[] = "/multi_g1_coop_nmpc_ipc";
 
 // Seconds on the monotonic clock. The same clock in every process of this machine,

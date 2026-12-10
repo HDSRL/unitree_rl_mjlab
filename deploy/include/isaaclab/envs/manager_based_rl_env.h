@@ -97,6 +97,12 @@ public:
     float external_hand_max_speed = 0.1f;         // [m/s]
     float external_hand_max_angular_speed = 0.25f; // [rad/s]
 
+    // Measured palms from forward kinematics (joint angles + IMU), filled by the hand_pose_error
+    // observation every policy step: heading frame, z from the floor (the frame of the hand
+    // targets). Empty until the first step. CoopNMPC sends them to the coordinator.
+    std::vector<float> palm_meas_pos;   // 6 numbers: L xyz, R xyz [m]
+    std::vector<float> palm_meas_quat;  // 8 numbers: L w x y z, R w x y z
+
 };
 
 };
