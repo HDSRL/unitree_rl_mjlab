@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -404,7 +405,70 @@ static void publish(int r, int phase, const double vel[3], const coopCommandIPC&
     ipc_coop_nmpc::writeCommand(r, cmd);
 }
 
-static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
+// Measurement noise for sim tests (--noise-*): what the NMPC sees is the simulator's ground truth
+// plus noise, as on hardware (trackers, forward kinematics, a taped hand not where it should be).
+// The log's x columns are the noisy state the NMPC saw; the extras (palm_*, meas_*, box_*) stay
+// ground truth. Palm rotations are not used by the estimator (the payload fit uses palm
+// positions only), so there is no palm rotation noise. Pelvis noise also moves that robot's
+// palms (hardware: palm = pelvis tracker + forward kinematics); palm noise is on top of it.
+struct MeasNoise
+{
+    double palmM = 0.0;       // white noise on each palm position, each axis, every step [m]
+    double palmBiasM = 0.0;   // constant offset per palm and axis, drawn once (taping) [m]
+    double baseM = 0.0;       // white noise on each pelvis x, y [m]
+    double baseYawRad = 0.0;  // ... and yaw [rad]
+    double boxM = 0.0;        // white noise on the box position [m]
+    double boxRotRad = 0.0;   // ... and orientation (random small rotation) [rad]
+    unsigned seed = 1;
+    std::mt19937 rng;
+    double bias[4][3] = {};
+
+    bool on() const { return palmM > 0 || palmBiasM > 0 || baseM > 0 || baseYawRad > 0 || boxM > 0 || boxRotRad > 0; }
+    double gauss(double sigma)
+    {
+        if (sigma <= 0.0) return 0.0;
+        std::normal_distribution<double> d(0.0, sigma);   // a new distribution object is cheap
+        return d(rng);
+    }
+    void init()
+    {
+        rng.seed(seed);
+        for (int h = 0; h < 4; h++)
+            for (int i = 0; i < 3; i++) bias[h][i] = gauss(palmBiasM);
+    }
+    void apply(simWorldIPC& w)
+    {
+        for (int h = 0; h < 4; h++)
+            for (int i = 0; i < 3; i++) w.palm_pos[h][i] += bias[h][i] + gauss(palmM);
+        // Pelvis tracker error: a small planar shift + yaw of robot r. On hardware the palms are
+        // that tracker pose + arm forward kinematics, so the same error moves its two palms too.
+        for (int r = 0; r < 2; r++) {
+            const Eigen::Vector3d d(gauss(baseM), gauss(baseM), 0.0);
+            const Eigen::Matrix3d Rz = Eigen::AngleAxisd(gauss(baseYawRad), Eigen::Vector3d::UnitZ()).toRotationMatrix();
+            const Eigen::Vector3d pb(w.pelvis_pos[r][0], w.pelvis_pos[r][1], w.pelvis_pos[r][2]);
+            for (int side = 0; side < 2; side++) {
+                double* pp = w.palm_pos[2 * r + side];
+                const Eigen::Vector3d p = pb + d + Rz * (Eigen::Vector3d(pp[0], pp[1], pp[2]) - pb);
+                for (int i = 0; i < 3; i++) pp[i] = p[i];
+            }
+            w.pelvis_pos[r][0] += d.x();
+            w.pelvis_pos[r][1] += d.y();
+            const Eigen::Quaterniond q = Eigen::Quaterniond(Rz) *
+                Eigen::Quaterniond(w.pelvis_quat[r][0], w.pelvis_quat[r][1], w.pelvis_quat[r][2], w.pelvis_quat[r][3]);
+            w.pelvis_quat[r][0] = q.w(); w.pelvis_quat[r][1] = q.x();
+            w.pelvis_quat[r][2] = q.y(); w.pelvis_quat[r][3] = q.z();
+        }
+        for (int i = 0; i < 3; i++) w.box_pos[i] += gauss(boxM);
+        if (boxRotRad > 0.0) {
+            const Eigen::Vector3d rv(gauss(boxRotRad), gauss(boxRotRad), gauss(boxRotRad));
+            Eigen::Quaterniond q(w.box_quat[0], w.box_quat[1], w.box_quat[2], w.box_quat[3]);
+            q = Eigen::AngleAxisd(rv.norm(), rv.norm() > 0 ? rv.normalized() : Eigen::Vector3d::UnitZ()) * q;
+            w.box_quat[0] = q.w(); w.box_quat[1] = q.x(); w.box_quat[2] = q.y(); w.box_quat[3] = q.z();
+        }
+    }
+};
+
+static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const std::string& tag)
 {
     const CoopNMPCParams& P = nmpc.params();
     const int nh = nmpc.numBarriers();
@@ -456,6 +520,11 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
     std::vector<double> times;
     double tRun0 = 0.0;
     double nextPrint = 0.0;
+    // Grasp monitor: the last palm commands sent while the grasp constraints held, and how many
+    // NMPC cycles in a row they have been violated.
+    coopCommandIPC handsOk[2] = {};
+    bool handsOkSet = false;
+    int graspViolations = 0;
 
     auto setStage = [&](Stage s) {
         stage = s;
@@ -483,7 +552,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
 
         // 2. Measurement: bases and box from the simulator, hands on the grasps.
         ipc_sim_multi_g1::readWorld(world);
-        measuredState(nmpc, world, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
+        simWorldIPC meas = world;              // what the sensors would report: truth + noise
+        noise.apply(meas);
+        measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
 
         // 3. Phase logic.
         if (stage == WAIT) {
@@ -559,7 +630,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
             } else if (!bothIn) {
                 setStage(DONE);
             } else if (world.grasp_active && now - stageStart >= settleS) {
-                logFile = logPath("sim_" + scen.name());
+                logFile = logPath("sim_" + scen.name() + (tag.empty() ? "" : "_" + tag));
                 log.open(logFile, nh, simExtraNames());
                 scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
                 scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
@@ -576,15 +647,54 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
             const double t = now - tRun0;
             double slip = 0.0;
             const bool dropped = resting && boxDropped(nmpc.params(), world, slip);
-            if (!bothIn || t >= scen.tsim() || dropped) {
+            if (!handsOkSet) {                 // first RUN cycle: the settled grasp commands
+                handsOk[0] = hands[0];
+                handsOk[1] = hands[1];
+                handsOkSet = true;
+            }
+            // Grasp monitor (safety layer, independent of the NMPC): the rigid grasp constraints say
+            // each palm is at p_o + R_o r_h with a fixed orientation. Compare the MEASURED palms with
+            // where the constraints put them for the MEASURED payload (x is projected on the grasps).
+            // A box sliding out of the hands, a torn tape or a bad measurement shows up here first.
+            double gPos = 0.0, gRot = 0.0;
+            palmError(x, meas, scen, resting ? PALM_CONTACT : PALM_PLAIN, gPos, gRot);
+            const bool violated = scen.graspMonitorOn() &&
+                                  (gPos > scen.graspMonitorPosM() || gRot > scen.graspMonitorRotDeg());
+            graspViolations = violated ? graspViolations + 1 : 0;
+            const bool graspLost = graspViolations >= scen.graspMonitorCycles();
+            if (!bothIn || t >= scen.tsim() || dropped || graspLost) {
                 if (!bothIn) std::cout << "[coop] a robot left CoopNMPC: stopping both" << std::endl;
+                if (graspLost)
+                    std::printf("[coop] t = %.1f s: GRASP CONSTRAINTS VIOLATED (a palm %.1f cm / %.0f deg from its "
+                                "grasp, limit %.1f cm / %.0f deg): NMPC stopped, robots stand and hold the hands\n",
+                                t, 100 * gPos, gRot, 100 * scen.graspMonitorPosM(), scen.graspMonitorRotDeg());
                 if (dropped) std::printf("[coop] t = %.1f s: THE BOX FELL (%.2f m from the palms): stopping both\n", t, slip);
+                if (graspLost || dropped) {
+                    // Hold the last command sent while the grasp held, not the last one (which may
+                    // already be chasing a falling box).
+                    hands[0] = handsOk[0];
+                    hands[1] = handsOk[1];
+                }
                 scen.reference(t, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
                 log.write(t, -1, 0.0, 0, x, nullptr, h.data(), 0.0, ref0, e.data());
                 log.close();
                 setStage(DONE);
+            } else if (violated) {
+                // Over the limit, not yet for long enough: pause (stand, hold the last good hands),
+                // do not follow the measurement. Resume if the next cycle is back within the limit.
+                std::printf("[coop] t = %.1f s: grasp off by %.1f cm / %.0f deg: pausing (%d/%d)\n", t, 100 * gPos,
+                            gRot, graspViolations, scen.graspMonitorCycles());
+                for (int r = 0; r < 2; r++) {
+                    hands[r] = handsOk[r];
+                    publish(r, COOP_PHASE_RUN, zero, hands[r]);
+                }
+                scen.reference(t, ref0);
+                nmpc.barriers(x, obs, h.data());
+                const double u00[COOP_NU] = {};
+                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                log.write(t, 2, 0.0, 0, x, u00, h.data(), 0.0, ref0, e.data());   // ok = 2: paused by the monitor
             } else {
                 // Steps 2-4 of Sec. 9.1: solve from the measurement, apply u*_0 and the hand
                 // poses predicted for the next node.
@@ -601,6 +711,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen)
                 for (int r = 0; r < 2; r++) {
                     handCommand(x1, r, hands[r], scen, resting ? PALM_CONTACT : PALM_PLAIN);
                     publish(r, COOP_PHASE_RUN, u0 + 15 * r, hands[r]);
+                    handsOk[r] = hands[r];     // grasp held this cycle: a safe command to fall back to
                 }
                 // log: measured state, applied input, barriers, model grasp residual, reference
                 double xp[COOP_NX];
@@ -679,17 +790,35 @@ int main(int argc, char** argv)
     bool ideal = false;
     std::string linearSolver = "ma57";
     std::string scenario = "advisor";
+    std::string estimate;                 // empty: the scenario's payload_estimate
+    std::string tag;                      // added to the log name
+    MeasNoise noise;
+    const char* usage =
+        "Usage: ./g1_coop_nmpc [--ideal] [--scenario NAME] [--mumps] [--estimate box|palms|hybrid] [--tag NAME]\n"
+        "  sim measurement noise (standard deviations):\n"
+        "  [--noise-palm CM] [--noise-palm-bias CM] [--noise-base CM] [--noise-base-yaw DEG]\n"
+        "  [--noise-box CM] [--noise-box-rot DEG] [--seed N]";
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
+        const bool hasValue = i + 1 < argc;
         if (arg == "--ideal") ideal = true;
         else if (arg == "--mumps") linearSolver = "mumps";
-        else if (arg == "--scenario" && i + 1 < argc) scenario = argv[++i];
+        else if (arg == "--scenario" && hasValue) scenario = argv[++i];
+        else if (arg == "--estimate" && hasValue) estimate = argv[++i];
+        else if (arg == "--tag" && hasValue) tag = argv[++i];
+        else if (arg == "--noise-palm" && hasValue) noise.palmM = std::atof(argv[++i]) / 100.0;
+        else if (arg == "--noise-palm-bias" && hasValue) noise.palmBiasM = std::atof(argv[++i]) / 100.0;
+        else if (arg == "--noise-base" && hasValue) noise.baseM = std::atof(argv[++i]) / 100.0;
+        else if (arg == "--noise-base-yaw" && hasValue) noise.baseYawRad = std::atof(argv[++i]) * M_PI / 180.0;
+        else if (arg == "--noise-box" && hasValue) noise.boxM = std::atof(argv[++i]) / 100.0;
+        else if (arg == "--noise-box-rot" && hasValue) noise.boxRotRad = std::atof(argv[++i]) * M_PI / 180.0;
+        else if (arg == "--seed" && hasValue) noise.seed = static_cast<unsigned>(std::atoi(argv[++i]));
         else {
-            std::cerr << "Unknown option " << arg << std::endl;
-            std::cerr << "Usage: ./g1_coop_nmpc [--ideal] [--scenario NAME] [--mumps]" << std::endl;
+            std::cerr << "Unknown option " << arg << std::endl << usage << std::endl;
             return 1;
         }
     }
+    noise.init();
     // A name means nmpc/scenarios/NAME.yaml; anything ending in .yaml is used as a path.
     if (scenario.size() < 5 || scenario.substr(scenario.size() - 5) != ".yaml") {
         scenario = std::string(SCENARIO_DIR) + "/" + scenario + ".yaml";
@@ -698,8 +827,25 @@ int main(int argc, char** argv)
     CoopScenario scen(scenario, defaultCoopNMPCParams().po0);
     const std::string sfx = layoutSuffix(scen.layout());   // each grasp layout has its own solver files
     CoopNMPC nmpc("./g1_coop_nmpc_nlp" + sfx + ".so", "./g1_coop_nmpc_funcs" + sfx + ".so", linearSolver, scen.layout());
+    if (!estimate.empty()) {
+        if (estimate != "box" && estimate != "palms" && estimate != "hybrid") {
+            std::cerr << "--estimate must be box, palms or hybrid" << std::endl;
+            return 1;
+        }
+        scen.setEstimate(estimate);
+    }
     if (ideal) {
         return runIdeal(nmpc, scen);
     }
-    return runSim(nmpc, scen);
+    std::printf("Payload estimate: %s\n", scen.estimate().c_str());
+    if (noise.on()) {
+        std::printf("Measurement noise (1 sigma): palm %.1f cm + bias %.1f cm (per palm, fixed) | "
+                    "base %.1f cm, %.1f deg | box %.1f cm, %.1f deg | seed %u\n",
+                    100 * noise.palmM, 100 * noise.palmBiasM, 100 * noise.baseM, noise.baseYawRad * 180 / M_PI,
+                    100 * noise.boxM, noise.boxRotRad * 180 / M_PI, noise.seed);
+        for (int hh = 0; hh < 4; hh++)
+            std::printf("  palm %d bias (%+.1f, %+.1f, %+.1f) cm\n", hh, 100 * noise.bias[hh][0],
+                        100 * noise.bias[hh][1], 100 * noise.bias[hh][2]);
+    }
+    return runSim(nmpc, scen, noise, tag);
 }

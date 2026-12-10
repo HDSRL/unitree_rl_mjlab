@@ -1,0 +1,20 @@
+# Payload drop: advisor_tape.yaml WITHOUT the tape. The lab box only rests in the 45 deg rubber-hand
+# cradle (contact and friction, nothing holds it), as in the earlier untaped tests, where the box
+# slid off while walking. Shows what the robots and the NMPC do when the payload falls: the
+# coordinator stops both robots when the box is 0.15 m from the palms (or below 0.5 m).
+# Payload estimate "box" = a mocap body on the box, the hardware plan.
+# Format: see advisor.yaml.
+sim_grasp: rest
+palm_tilt_deg: 45
+squeeze_m: 0.0
+pregrasp_m: 0.04
+payload_estimate: box          # as on hardware with a mocap body on the box
+sim_box: {half: [0.295, 0.1925, 0.0825], dz: 0.13, friction: 0.8, mass: 1.5}   # the lab box
+tsim: 30
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 24]
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]

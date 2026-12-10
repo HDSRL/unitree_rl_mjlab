@@ -39,6 +39,12 @@ private:
     std::string layout_;               // grasp layout of the NMPC (coop_nmpc_params.hpp)
     std::vector<double> simBoxHalf_;   // the sim box half sizes, if the scenario gives them
     std::string estimate_;             // payload pose for the NMPC: "palms", "box" or "hybrid"
+    // Grasp monitor (coordinator safety layer): stop the NMPC when the measured palms are this far
+    // from where the rigid grasp constraints put them for the measured payload.
+    bool graspMonOn_ = true;
+    double graspMonPosM_ = 0.05;
+    double graspMonRotDeg_ = 20.0;
+    int graspMonCycles_ = 2;           // consecutive NMPC cycles over the limit before stopping
 
 public:
     // yamlFile: path of the scenario. po0: payload start (from coop_nmpc_params.hpp).
@@ -55,6 +61,10 @@ public:
     double palmTilt(int h) const { return palmTilt_[h]; }
     double squeeze(int h) const { return squeeze_[h]; }
     double pregrasp() const { return pregrasp_; }
+    bool graspMonitorOn() const { return graspMonOn_; }
+    double graspMonitorPosM() const { return graspMonPosM_; }
+    double graspMonitorRotDeg() const { return graspMonRotDeg_; }
+    int graspMonitorCycles() const { return graspMonCycles_; }
     // Payload pose for the NMPC once a resting box is released:
     //   palms  fitted to the four palms: the box follows the hands (cradle)
     //   box    measured on the box: the hands follow the box
@@ -62,6 +72,7 @@ public:
     //          the palms (the box rests on them: the hands must not chase it down when it tilts)
     // Welded scenarios always use the box.
     const std::string& estimate() const { return estimate_; }
+    void setEstimate(const std::string& e) { estimate_ = e; }   // command-line override (sim tests)
     const std::string& layout() const { return layout_; }
     // Grasp layout (r, xibar per hand) and box size as CSV, for the plots.
     void writeLayoutFile(const std::string& path, const CoopNMPCParams& P) const;

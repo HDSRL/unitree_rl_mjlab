@@ -88,12 +88,24 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         exit(1);
     }
     if (simGrasp_ != "rest" && simGrasp_ != "tape") estimate_ = "box";
+    // Optional grasp_monitor: {enabled: true, pos_m: 0.05, rot_deg: 20, cycles: 2}
+    if (const YAML::Node gm = root["grasp_monitor"]) {
+        if (gm["enabled"]) graspMonOn_ = gm["enabled"].as<bool>();
+        if (gm["pos_m"]) graspMonPosM_ = gm["pos_m"].as<double>();
+        if (gm["rot_deg"]) graspMonRotDeg_ = gm["rot_deg"].as<double>();
+        if (gm["cycles"]) graspMonCycles_ = gm["cycles"].as<int>();
+    }
     resetSlots();
     std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s, grasp %s, layout %s\n"
                 "  palm tilt %.0f %.0f %.0f %.0f deg, squeeze %.3f %.3f %.3f %.3f m, pre-grasp %.3f m\n",
                 name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_, simGrasp_.c_str(), layout_.c_str(),
                 palmTilt_[0] * 180 / M_PI, palmTilt_[1] * 180 / M_PI, palmTilt_[2] * 180 / M_PI, palmTilt_[3] * 180 / M_PI,
                 squeeze_[0], squeeze_[1], squeeze_[2], squeeze_[3], pregrasp_);
+    if (graspMonOn_)
+        std::printf("  grasp monitor: stop when a palm is > %.1f cm or %.0f deg off its grasp for %d cycles\n",
+                    100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
+    else
+        std::printf("  grasp monitor: OFF\n");
 }
 
 double CoopScenario::referenceDuration() const

@@ -3,11 +3,14 @@
 #   simulator (scene of the scenario) + one bridge and one g1_ctrl per robot + coordinator,
 #   buttons pressed by sim_test_input (no gamepad needed), and per-robot network namespaces
 #   made with "unshare -rn" (no sudo needed: a user namespace makes you root inside it only).
-# Usage:  coop_nmpc_sim_test.sh [--scenario NAME] [--headless] [--out DIR]
+# Usage:  coop_nmpc_sim_test.sh [--scenario NAME] [--headless] [--out DIR] [-- COORDINATOR OPTIONS]
 #   --scenario  deploy/robots/g1/nmpc/scenarios/NAME.yaml (default advisor); its scene
 #               scene_two_g1_coop_NAME.xml must exist (simulate/scripts/make_coop_scene.py)
 #   --headless  run the viewer on a virtual screen (Xvfb), e.g. over ssh
 #   --out       where the terminal output of every program goes (default /tmp/coop_nmpc_<time>)
+#   --          everything after it goes to g1_coop_nmpc, e.g. measurement noise:
+#               -- --estimate palms --noise-palm 1 --noise-palm-bias 1 --tag noise1
+#               (./g1_coop_nmpc --help lists them)
 # The NMPC log (CSV) goes to deploy/robots/g1/log/coop_nmpc/, the g1_ctrl CSVs to
 # deploy/robots/g1/log/deployment/ (coop_*). Plot: nmpc/matlab/plot_coop_nmpc_log.m
 #
@@ -19,12 +22,14 @@ DEPLOY_BUILD="$REPO/deploy/robots/g1/build"
 SCENARIO=advisor
 HEADLESS=""
 OUT="/tmp/coop_nmpc_$(date +%Y-%m-%d_%H-%M-%S)"
+COORD_ARGS=()                                   # extra options for g1_coop_nmpc (after --)
 while [ $# -gt 0 ]; do                          # read the options one by one
     case "$1" in
         --scenario) SCENARIO="$2"; shift 2 ;;
         --headless) HEADLESS=yes; shift ;;
         --out)      OUT="$2"; shift 2 ;;
-        *) echo "Usage: $0 [--scenario NAME] [--headless] [--out DIR]"; exit 1 ;;
+        --)         shift; COORD_ARGS=("$@"); break ;;   # the rest is for the coordinator
+        *) echo "Usage: $0 [--scenario NAME] [--headless] [--out DIR] [-- COORDINATOR OPTIONS]"; exit 1 ;;
     esac
 done
 SCENE=src/assets/robots/unitree_g1/xmls/scene_two_g1_coop_$SCENARIO.xml
@@ -81,7 +86,7 @@ sleep 5
 
 # 3. Coordinator (default namespace: it only uses shared memory).
 cd "$DEPLOY_BUILD"
-./g1_coop_nmpc --scenario "$SCENARIO" > "$OUT/coordinator.log" 2>&1 &
+./g1_coop_nmpc --scenario "$SCENARIO" "${COORD_ARGS[@]}" > "$OUT/coordinator.log" 2>&1 &
 sleep 5
 
 # 4. The button sequence an operator would press (one gamepad drives both robots).
