@@ -13,7 +13,8 @@ The obstacles are visual only (no collisions): they exist for the NMPC's barrier
 The box rests on the palms of the rubber dummy hands in the carry pose (contact and friction,
 robot variant scene_g1_27dof_handcontact.xml, written here too, in which the rubber hands collide
 with the box). sim_box: {half: [hx, hy, hz], dz: box center above the palm plane, friction, mass}
-(default: the lab's box). Optional scenario key sim_grasp (changes the sim only):
+(default: the lab's box). Optional sim_start: [x, y, yaw_deg], where the scenario frame (the box at
+the start) is in the world (default the origin). Optional scenario key sim_grasp (changes the sim only):
   tape      (default) plus one piece of "tape" per hand: a soft weld (sim_tape solref, default
             0.05 s) stuck where the hand is at the grasp, that tears when its force stays above
             sim_tape limit_N (default 30 N) for 10 ms. The simulator does the sticking and tearing.
@@ -64,10 +65,19 @@ def write_hand_contact_model():
     print(f"wrote {os.path.relpath(out, REPO)}")
 
 
+def placer(scen):
+    """sim_start [x, y, yaw_deg]: where the scenario frame (the box at the start) is in the world."""
+    sx, sy, syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])
+    c, s = math.cos(math.radians(syaw)), math.sin(math.radians(syaw))
+    return lambda x, y: (sx + c * x - s * y, sy + s * x + c * y)
+
+
 def scenario_block(scen):
     lines = ["    <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->"]
+    T = placer(scen)
     for i, o in enumerate(scen.get("obstacles", []) or []):
-        x, y, z, r = o[:4]
+        x, y = T(o[0], o[1])
+        z, r = o[2], o[3]
         hanging = len(o) > 4 and o[4] == 1
         if hanging:   # from its bottom (z - r) up to 2.2 m, like a lamp or beam from the ceiling
             bot = z - r
@@ -80,7 +90,7 @@ def scenario_block(scen):
         lines.append(f'    <geom name="obstacle_{i + 1}_margin" type="cylinder" pos="{x:.3f} {y:.3f} 0.001" '
                      f'size="{r + BASE_MARGIN:.3f} 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>')
     # Reference path: dots every 0.2 m, a disc at every waypoint (bigger at the goal).
-    pts = [START] + [(w[0], w[1]) for w in scen["waypoints"]]
+    pts = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]]
     k = 0
     for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
         n = max(1, int(math.hypot(x1 - x0, y1 - y0) / 0.2))
@@ -111,15 +121,24 @@ def main():
     end = xml.index("<!-- SCENARIO END -->") + len("<!-- SCENARIO END -->")
     xml = xml[:begin] + scenario_block(scen) + xml[end:]
     # Viewer camera: centered on the path and obstacles.
-    xs = [START[0]] + [w[0] for w in scen["waypoints"]] + [o[0] for o in scen.get("obstacles", []) or []]
-    ys = [START[1]] + [w[1] for w in scen["waypoints"]] + [o[1] for o in scen.get("obstacles", []) or []]
+    T = placer(scen)
+    placed = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]] + [T(o[0], o[1]) for o in scen.get("obstacles", []) or []]
+    xs = [p[0] for p in placed]
+    ys = [p[1] for p in placed]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     extent = max(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 1.5
     xml = re.sub(r'<statistic [^>]*/>', f'<statistic center="{cx:.2f} {cy:.2f} 0.8" extent="{extent:.2f}"/>', xml, count=1)
     xml = xml.replace('<mujoco model="two_g1_coop">', f'<mujoco model="two_g1_coop_{name}">', 1)
-    for frame, sign in (("robot_a", -1), ("robot_b", 1)):
-        xml, k = re.subn(rf'<frame name="{frame}" pos="[-0-9.]+ 0 0"', f'<frame name="{frame}" pos="{sign * ROBOT_X:.2f} 0 0"', xml)
+    syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])[2]
+    for frame, sign, turn in (("robot_a", -1, 0), ("robot_b", 1, 180)):
+        fx, fy = T(sign * ROBOT_X, 0.0)
+        xml, k = re.subn(rf'<frame name="{frame}" pos="[^"]*"( euler="[^"]*")?>',
+                         f'<frame name="{frame}" pos="{fx:.3f} {fy:.3f} 0" euler="0 0 {syaw + turn:g}">', xml)
         assert k == 1, frame
+    bx, by = T(0.0, 0.0)
+    xml, k = re.subn(r'<body name="payload" pos="[^"]*"( euler="[^"]*")?>',
+                     f'<body name="payload" pos="{bx:.3f} {by:.3f} 0.85" euler="0 0 {syaw:g}">', xml)
+    assert k == 1, "payload body"
     grasp = scen.get("sim_grasp", "tape")
     if grasp not in ("rest", "tape"):
         sys.exit(f"sim_grasp must be tape or rest, not {grasp}")
@@ -150,6 +169,10 @@ def main():
                           '<weld name="payload_stand" body1="payload"/>\n    <!-- Tape: stuck where each hand is at the grasp '
                           '(the simulator sets the relative pose), tears above tape_limit_N. -->' + welds, 1)
         xml = xml.replace("  <equality>", f'  <custom>\n    <numeric name="tape_limit_N" data="{limit}"/>\n  </custom>\n\n  <equality>', 1)
+    # The stand holds the box at its start pose; its weld point at the box (MuJoCo's default is the
+    # world origin: with the box placed away from it, the soft weld let the box sag ~13 cm).
+    xml, k = re.subn(r'<weld name="payload_stand" body1="payload"', f'<weld name="payload_stand" body1="payload" anchor="{bx:.3f} {by:.3f} 0.85"', xml)
+    assert k == 1, "payload_stand weld"
     xml = xml.replace("  <!-- Two G1s carrying a box:",
                       f"  <!-- GENERATED from {os.path.relpath(path, REPO)} by simulate/scripts/make_coop_scene.py: edit the scenario, not this file.\n"
                       "       Two G1s carrying a box:", 1)

@@ -24,8 +24,12 @@ class CoopScenario
 private:
     std::string name_;
     double tsim_;
-    // Waypoints: x, y, z, roll, pitch, yaw [rad]; wp_[0] is the start (po0, level, yaw 0).
+    // Waypoints: x, y, z, roll, pitch, yaw [rad], in the world; wp_[0] is the start (setStart).
+    // The file gives them (and the obstacles) in the SCENARIO frame: x, y and yaw relative to the
+    // payload's pose when the run starts (x from robot A to robot B), heights above the floor.
     std::vector<std::vector<double>> wp_;
+    std::vector<std::vector<double>> wpScen_;   // as in the file (scenario frame), without the start
+    std::vector<std::vector<double>> obsScen_;  // as in the file
     std::vector<double> segT_;         // duration of the segment that ends at wp_[i + 1] [s]
     std::vector<double> segStart_;     // start time of each segment [s]
     // Obstacles: x, y, z (height of the sphere center), radius.
@@ -74,6 +78,9 @@ public:
     double tsim() const { return tsim_; }
     double referenceDuration() const;   // time until the last waypoint is reached
     const std::vector<std::vector<double>>& obstacles() const { return obs_; }
+    // Place the scenario: its frame at the payload pose (x, y, yaw [rad]) and the reference's start
+    // there, at height z. The constructor places it at po0, yaw 0 (the simulator's box).
+    void setStart(double x, double y, double z, double yaw);
     // Grasp: "rest" = the box only rests on the palms (no welds), else welded in the sim.
     double palmTilt(int h) const { return palmTilt_[h]; }
     double squeeze(int h) const { return squeeze_[h]; }

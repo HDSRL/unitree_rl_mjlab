@@ -976,6 +976,12 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 setStage(DONE);
             } else if (world.grasp_active && now - stageStart >= settleS) {
                 logFile = logPath("sim_" + scen.name() + (tag.empty() ? "" : "_" + tag));
+                // The scenario starts where the box is: its frame at the measured payload pose
+                // (x, y, yaw), the reference from the measured height (hardware: anywhere in the room).
+                const double yaw0 = std::atan2(x[57 + 1], x[57 + 0]);   // R(1,0), R(0,0) of the payload
+                scen.setStart(x[54], x[55], x[56], yaw0);
+                std::printf("[coop] scenario placed at the payload: (%.3f, %.3f), yaw %.1f deg, height %.3f m\n",
+                            x[54], x[55], yaw0 * 180 / M_PI, x[56]);
                 log.open(logFile, nh, simExtraNames());
                 scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
                 scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());

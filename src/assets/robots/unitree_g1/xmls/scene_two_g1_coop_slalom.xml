@@ -20,10 +20,10 @@
   <worldbody>
     <light pos="1.5 0 3.5" dir="0 0 -1" directional="true"/>
     <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
-    <frame name="robot_a" pos="-0.53 0 0">
+    <frame name="robot_a" pos="-0.530 0.000 0" euler="0 0 0">
       <attach model="g1" body="pelvis" prefix="a_"/>
     </frame>
-    <frame name="robot_b" pos="0.53 0 0" euler="0 0 180">
+    <frame name="robot_b" pos="0.530 0.000 0" euler="0 0 180">
       <attach model="g1" body="pelvis" prefix="b_"/>
     </frame>
 
@@ -37,7 +37,7 @@
          No collisions (contype = conaffinity = 0): only the welds below hold it.
          The grasp sites are the grasps of the NMPC: position r_{i,s}, orientation Q_{i,s}
          (identity for G1 #1, Rz(180 deg) for G1 #2). -->
-    <body name="payload" pos="0 0 0.85">
+    <body name="payload" pos="0.000 0.000 0.85" euler="0 0 0">
       <freejoint name="payload_free"/>
       <geom name="payload_box" type="box" size="0.295 0.1925 0.0825" pos="0 0 0.14" mass="1.5" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
       <site name="grasp_site_1L" pos="-0.25  0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
@@ -117,7 +117,7 @@
   <equality>
     <!-- The "stand": holds the box at its start pose until the grasp. No body2 = the world;
          the relative pose is the one in this file. -->
-    <weld name="payload_stand" body1="payload"/>
+    <weld name="payload_stand" body1="payload" anchor="0.000 0.000 0.85"/>
     <!-- Tape: stuck where each hand is at the grasp (the simulator sets the relative pose), tears above tape_limit_N. -->
     <weld name="tape_1L" body1="a_left_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>
     <weld name="tape_1R" body1="a_right_wrist_yaw_link" body2="payload" solref="0.05 1.0" active="false"/>

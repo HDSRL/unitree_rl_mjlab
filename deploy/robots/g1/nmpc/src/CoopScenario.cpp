@@ -26,7 +26,6 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     tsim_ = root["tsim"].as<double>();
 
     // Start: the payload's initial pose (the box on its stand), level, yaw 0.
-    wp_.push_back({po0[0], po0[1], po0[2], 0.0, 0.0, 0.0});
     double t = 0.0;
     const double deg = M_PI / 180.0;
     for (const auto& w : root["waypoints"]) {
@@ -38,9 +37,9 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             exit(1);
         }
         if (v.size() == 5) {
-            wp_.push_back({v[0], v[1], v[2], 0.0, 0.0, v[3] * deg});
+            wpScen_.push_back({v[0], v[1], v[2], 0.0, 0.0, v[3] * deg});
         } else {
-            wp_.push_back({v[0], v[1], v[2], v[3] * deg, v[4] * deg, v[5] * deg});
+            wpScen_.push_back({v[0], v[1], v[2], v[3] * deg, v[4] * deg, v[5] * deg});
         }
         segStart_.push_back(t);
         segT_.push_back(T);
@@ -58,9 +57,10 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                 std::cerr << "CoopScenario: each obstacle is [x, y, z, radius > 0] or [x, y, z, radius, hanging]" << std::endl;
                 exit(1);
             }
-            obs_.push_back({v[0], v[1], v[2], v[3]});
+            obsScen_.push_back({v[0], v[1], v[2], v[3]});
         }
     }
+    setStart(po0[0], po0[1], po0[2], 0.0);
     simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "tape";
     if (simGrasp_ != "tape" && simGrasp_ != "rest") {
         std::cerr << "CoopScenario: sim_grasp is tape or rest" << std::endl;
@@ -155,6 +155,17 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     for (const Fault& f : faults_)
         std::printf("  TEST FAULT at t = %.1f s: %s, hand %d, body %d, size %.2f, %.2f s\n", f.t, f.kind.c_str(),
                     f.hand, f.body, f.size, f.duration);
+}
+
+void CoopScenario::setStart(double x, double y, double z, double yaw)
+{
+    const double c = std::cos(yaw), s = std::sin(yaw);
+    wp_.clear();
+    wp_.push_back({x, y, z, 0.0, 0.0, yaw});
+    for (const auto& w : wpScen_)   // x, y turned and moved; height absolute; yaw added
+        wp_.push_back({x + c * w[0] - s * w[1], y + s * w[0] + c * w[1], w[2], w[3], w[4], yaw + w[5]});
+    obs_.clear();
+    for (const auto& o : obsScen_) obs_.push_back({x + c * o[0] - s * o[1], y + s * o[0] + c * o[1], o[2], o[3]});
 }
 
 double CoopScenario::referenceDuration() const

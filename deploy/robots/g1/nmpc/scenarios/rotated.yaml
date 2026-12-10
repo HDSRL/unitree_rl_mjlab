@@ -1,0 +1,13 @@
+# Test, frames: advisor.yaml with the whole setup (robots, box, obstacles) placed at (1, 2) in the
+# world and turned 90 deg (sim_start). The scenario frame follows the box at the start, so the run
+# must be the same as advisor.yaml seen from the box (catches world/body frame mix-ups).
+# Format: see advisor.yaml.
+sim_start: [1.0, 2.0, 90]
+tsim: 30
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 24]
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]

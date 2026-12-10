@@ -99,6 +99,11 @@ sleep 5
 "$INPUT" bands_off;    sleep 3     # the policy balances alone
 "$INPUT" press RB+X;   sleep 7     # CoopNMPC: hands move to the grasp poses
 "$INPUT" press RB+A                # start: weld the box, run the NMPC for TSIM seconds
-sleep $((TSIM + 12))
+# Wait until the coordinator has finished the run (its summary line), at most TSIM + 40 s.
+for ((i = 0; i < (TSIM + 40) * 2; i++)); do
+    grep -q "^Solved" "$OUT/coordinator.log" && break
+    sleep 0.5
+done
+sleep 2
 grep -E "Solved|final payload|Log:" "$OUT/coordinator.log"
 echo "Program output in $OUT"
