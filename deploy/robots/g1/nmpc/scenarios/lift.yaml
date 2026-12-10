@@ -1,0 +1,10 @@
+# Lift over an obstacle: the pair walks SIDEWAYS 2.4 m (+y) and the box passes over a post that
+# stands between the two robots. The reference keeps the box at constant height; the NMPC must
+# lift it over the post (payload-obstacle barrier) and set it down again, with the arms only
+# (constant pelvis height). The post top is at 0.90 m, above the box bottom at its normal height
+# (0.9075 m), so without the lift the box would hit it. Format: see advisor.yaml.
+tsim: 30
+waypoints:
+  - [0.0, 2.4, 0.85, 0, 24]        # sideways, constant height: the lift is the NMPC's own choice
+obstacles:
+  - [0.0, 1.2, 0.80, 0.10]         # post under the path, top at 0.90 m (sphere 0.80 + 0.10)

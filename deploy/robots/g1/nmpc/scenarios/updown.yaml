@@ -1,0 +1,10 @@
+# Up and down: the pair walks SIDEWAYS 3.2 m (+y). First the box must go OVER a post standing
+# between the robots (top 0.90 m), then UNDER an obstacle hanging from above (bottom 1.06 m, below
+# the box top at its normal height, 1.0725 m). The reference keeps the box at constant height: the
+# NMPC lifts it, then lowers it, with the arms only. Format: see advisor.yaml.
+tsim: 38
+waypoints:
+  - [0.0, 3.2, 0.85, 0, 32]        # sideways, constant height: lifting and lowering are the NMPC's choice
+obstacles:
+  - [0.0, 1.0, 0.80, 0.10]         # post, top at 0.90 m: go over it
+  - [0.0, 2.2, 1.16, 0.10, 1]      # hanging, bottom at 1.06 m: go under it

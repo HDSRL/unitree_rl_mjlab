@@ -1,0 +1,11 @@
+# Calibration: where does the lab box rest on the palms? The robots stand still with the palms in
+# the carry pose; the box is placed on them untaped, a little high (dz 0.16), and settles onto the
+# palms when its stand is released. The settled height of the box center above the palm plane is
+# CARRY_BOX_DZ (coop_nmpc_params.hpp) and REST_BOX_DZ (make_coop_scene.py): 0.142 m measured.
+# (Untaped, the box then slides off even standing.) Format: see advisor.yaml.
+sim_grasp: rest
+sim_box: {half: [0.295, 0.1925, 0.0825], dz: 0.16, friction: 0.8, mass: 1.5}   # the lab box, placed high
+tsim: 12
+waypoints:
+  - [0.0, 0.0, 0.85, 0, 10]
+obstacles: []

@@ -10,19 +10,14 @@ scene_two_g1_coop.xml (robots, box, welds), replacing the part between the SCENA
     the base safety margin of the NMPC (r + rho_B + delta_V = r + 0.30 m)
   - the payload reference path as dots on the floor, waypoints as green discs
 The obstacles are visual only (no collisions): they exist for the NMPC's barriers.
-Optional scenario key sim_grasp (changes the sim only; the NMPC always assumes a rigid grasp):
-  rigid     (default) full welds palm-to-box: the rigid grasp of the NMPC model
-  position  welds without rotation (MuJoCo torquescale = 0): a ball joint at each grasp point
-            (rigid and position: optional sim_box {half, dz, mass} sets the welded box, which
-            collides with nothing; default = the advisor's 0.50 x 0.40 x 0.10 m, 1 kg box)
-  rest      no welds: the box is held by the rubber dummy hands through contact and friction
-            only (resting on palms turned up, pressed by palms on its sides); it can slide and
-            fall. Uses the robot variant scene_g1_27dof_handcontact.xml (written here too), in
-            which the rubber hands collide with the box. Optional sim_box: {half: [hx, hy, hz],
-            dz: box center above the payload frame, friction: mu}; default = the 45 deg cradle box.
-  tape      as rest, plus one piece of "tape" per hand: a soft weld (sim_tape solref, default
+The box rests on the palms of the rubber dummy hands in the carry pose (contact and friction,
+robot variant scene_g1_27dof_handcontact.xml, written here too, in which the rubber hands collide
+with the box). sim_box: {half: [hx, hy, hz], dz: box center above the palm plane, friction, mass}
+(default: the lab's box). Optional scenario key sim_grasp (changes the sim only):
+  tape      (default) plus one piece of "tape" per hand: a soft weld (sim_tape solref, default
             0.05 s) stuck where the hand is at the grasp, that tears when its force stays above
             sim_tape limit_N (default 30 N) for 10 ms. The simulator does the sticking and tearing.
+  rest      no tape: only contact and friction hold the box; it can slide and fall.
 """
 import math
 import os
@@ -37,13 +32,12 @@ TEMPLATE = os.path.join(XML_DIR, "scene_two_g1_coop.xml")
 START = (0.0, 0.0)          # payload start (po0 in coop_nmpc_params.hpp)
 BASE_MARGIN = 0.25 + 0.05   # rho_B + delta_V (coop_nmpc_params.hpp)
 
-# Resting box (sim_grasp: rest), chosen with drop and shake tests on four rubber hands in the
-# 45 deg cradle at the NMPC grasp points (+-0.25, +-0.2), the palms moved +-1-2 cm relative to
-# each other as the walking robots' palms do. A box as wide as the hand spacing (0.40 m) slides
-# sideways and drops between the hands within ~2 s; 0.50 m wide (hands fully under it, 5 cm
-# overhang) stayed on for 20 s. It rests 0.111 m above the palm-site plane.
-REST_BOX_HALF = (0.28, 0.25, 0.05)   # 0.56 x 0.50 x 0.10 m, long enough to cover the hands
-REST_BOX_DZ = 0.111                  # box center above the payload frame (= the palm-site plane)
+# The lab's box (0.59 x 0.385 x 0.165 m, 1.5 kg), center CARRY_BOX_DZ above the palm plane
+# (coop_nmpc_params.hpp; sim calibration calib_rest.yaml).
+REST_BOX_HALF = (0.295, 0.1925, 0.0825)
+REST_BOX_DZ = 0.14
+REST_BOX_MASS = 1.5
+ROBOT_X = 0.53                       # each pelvis this far from the box center (b1_0, b2_0)
 REST_FRICTION = "0.6 0.005 0.0001"   # rubber on cardboard (sliding, torsional, rolling)
 HAND_MODEL = "scene_g1_27dof.xml"
 HAND_CONTACT_MODEL = "scene_g1_27dof_handcontact.xml"
@@ -123,48 +117,39 @@ def main():
     extent = max(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 1.5
     xml = re.sub(r'<statistic [^>]*/>', f'<statistic center="{cx:.2f} {cy:.2f} 0.8" extent="{extent:.2f}"/>', xml, count=1)
     xml = xml.replace('<mujoco model="two_g1_coop">', f'<mujoco model="two_g1_coop_{name}">', 1)
-    grasp = scen.get("sim_grasp", "rigid")
-    if grasp in ("rigid", "position") and scen.get("sim_box"):
-        box = scen["sim_box"]
-        hx, hy, hz = box["half"]
-        xml, k = re.subn(r'<geom name="payload_box"[^>]*/>',
-                         f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {box.get("dz", 0.0)}" '
-                         f'mass="{box.get("mass", 1.0)}" rgba="0.93 0.69 0.13 1" contype="0" conaffinity="0"/>', xml)
-        assert k == 1
-    if grasp == "position":
-        n = 0
-        for h in ["1L", "1R", "2L", "2R"]:
-            xml, k = re.subn(rf'(<weld name="grasp_{h}"[^>]*?) active="false"/>', r'\1 torquescale="0" active="false"/>', xml)
-            n += k
-        assert n == 4, "grasp welds not found in the template"
-    elif grasp in ("rest", "tape"):
-        write_hand_contact_model()
-        xml = xml.replace(f'<model name="g1" file="{HAND_MODEL}"/>', f'<model name="g1" file="{HAND_CONTACT_MODEL}"/>', 1)
-        box = scen.get("sim_box") or {}
-        hx, hy, hz = box.get("half", REST_BOX_HALF)
-        dz = box.get("dz", REST_BOX_DZ)
-        # MuJoCo uses the larger friction of the two geoms in contact: hands 0.6, so this sets it if higher.
-        fric = f'{box.get("friction", 0.6)} 0.005 0.0001'
-        mass = box.get("mass", 1.0)   # kg; the NMPC is kinematic, only the sim feels it
-        xml, k = re.subn(r'<geom name="payload_box"[^>]*/>',
-                         f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {dz}" mass="{mass}" '
-                         f'rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="{fric}"/>', xml)
-        assert k == 1
-        xml, k = re.subn(r'\s*<weld name="grasp_[12][LR]"[^>]*/>', '', xml)
-        assert k == 4
-        if grasp == "tape":
-            tape = scen.get("sim_tape") or {}
-            limit = tape.get("limit_N", 30.0)
-            sr = tape.get("solref", [0.05, 1.0])
-            welds = "".join(
-                f'\n    <weld name="tape_{h}" body1="{r}_{side}_wrist_yaw_link" body2="payload" solref="{sr[0]} {sr[1]}" active="false"/>'
-                for h, r, side in [("1L", "a", "left"), ("1R", "a", "right"), ("2L", "b", "left"), ("2R", "b", "right")])
-            xml = xml.replace('<weld name="payload_stand" body1="payload"/>',
-                              '<weld name="payload_stand" body1="payload"/>\n    <!-- Tape: stuck where each hand is at the grasp '
-                              '(the simulator sets the relative pose), tears above tape_limit_N. -->' + welds, 1)
-            xml = xml.replace("  <equality>", f'  <custom>\n    <numeric name="tape_limit_N" data="{limit}"/>\n  </custom>\n\n  <equality>', 1)
-    elif grasp != "rigid":
-        sys.exit(f"sim_grasp must be rigid, position, rest or tape, not {grasp}")
+    for frame, sign in (("robot_a", -1), ("robot_b", 1)):
+        xml, k = re.subn(rf'<frame name="{frame}" pos="[-0-9.]+ 0 0"', f'<frame name="{frame}" pos="{sign * ROBOT_X:.2f} 0 0"', xml)
+        assert k == 1, frame
+    grasp = scen.get("sim_grasp", "tape")
+    if grasp not in ("rest", "tape"):
+        sys.exit(f"sim_grasp must be tape or rest, not {grasp}")
+    if scen.get("nmpc_layout"):
+        sys.exit("nmpc_layout is gone (one pose: the carry pose): remove it from the scenario")
+    write_hand_contact_model()
+    xml = xml.replace(f'<model name="g1" file="{HAND_MODEL}"/>', f'<model name="g1" file="{HAND_CONTACT_MODEL}"/>', 1)
+    box = scen.get("sim_box") or {}
+    hx, hy, hz = box.get("half", REST_BOX_HALF)
+    dz = box.get("dz", REST_BOX_DZ)
+    # MuJoCo uses the larger friction of the two geoms in contact: hands 0.6, so this sets it if higher.
+    fric = f'{box.get("friction", 0.8)} 0.005 0.0001'
+    mass = box.get("mass", REST_BOX_MASS)   # kg; the NMPC is kinematic, only the sim feels it
+    xml, k = re.subn(r'<geom name="payload_box"[^>]*/>',
+                     f'<geom name="payload_box" type="box" size="{hx} {hy} {hz}" pos="0 0 {dz}" mass="{mass}" '
+                     f'rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="{fric}"/>', xml)
+    assert k == 1
+    xml, k = re.subn(r'\s*<weld name="grasp_[12][LR]"[^>]*/>', '', xml)
+    assert k == 4
+    if grasp == "tape":
+        tape = scen.get("sim_tape") or {}
+        limit = tape.get("limit_N", 30.0)
+        sr = tape.get("solref", [0.05, 1.0])
+        welds = "".join(
+            f'\n    <weld name="tape_{h}" body1="{r}_{side}_wrist_yaw_link" body2="payload" solref="{sr[0]} {sr[1]}" active="false"/>'
+            for h, r, side in [("1L", "a", "left"), ("1R", "a", "right"), ("2L", "b", "left"), ("2R", "b", "right")])
+        xml = xml.replace('<weld name="payload_stand" body1="payload"/>',
+                          '<weld name="payload_stand" body1="payload"/>\n    <!-- Tape: stuck where each hand is at the grasp '
+                          '(the simulator sets the relative pose), tears above tape_limit_N. -->' + welds, 1)
+        xml = xml.replace("  <equality>", f'  <custom>\n    <numeric name="tape_limit_N" data="{limit}"/>\n  </custom>\n\n  <equality>', 1)
     xml = xml.replace("  <!-- Two G1s carrying a box:",
                       f"  <!-- GENERATED from {os.path.relpath(path, REPO)} by simulate/scripts/make_coop_scene.py: edit the scenario, not this file.\n"
                       "       Two G1s carrying a box:", 1)

@@ -10,9 +10,8 @@
 //
 // Same split as PayloadAware (multi_a1_payload_nmpccodegen.cpp): this program runs once,
 // offline; the controller only loads the .so files. Run it from deploy/robots/g1/build:
-//   ./g1_coop_nmpc_formulation                   the advisor's grasp layout
-//   ./g1_coop_nmpc_formulation side_palm         another layout (coop_nmpc_params.hpp): writes
-//                                                g1_coop_nmpc_nlp_side_palm.so, ..._funcs_side_palm.so
+//   ./g1_coop_nmpc_formulation    writes g1_coop_nmpc_nlp.so and g1_coop_nmpc_funcs.so
+//                                 (parameters: coop_nmpc_params.hpp, the carry pose)
 // Each section below names the part of build_g1_nmpc.m it copies.
 
 #include <casadi/casadi.hpp>
@@ -127,15 +126,9 @@ static SX vec3(const double v[3])
     return SX::vertcat({v[0], v[1], v[2]});
 }
 
-int main(int argc, char** argv)
+int main()
 {
     CoopNMPCParams P = defaultCoopNMPCParams();
-    const std::string layout = (argc > 1) ? argv[1] : "advisor";
-    if (!applyGraspLayout(P, layout)) {
-        std::cerr << "Unknown grasp layout " << layout << std::endl;
-        return 1;
-    }
-    std::cout << "Grasp layout: " << layout << std::endl;
     const int nx = COOP_NX;
     const int nu = COOP_NU;
     const int N = P.N;
@@ -404,7 +397,7 @@ int main(int argc, char** argv)
 
     // ------------------------------------------------ code generation
     // 1. NLP functions for IPOPT (cost, constraints, gradient, Jacobian, Hessian).
-    const std::string nlpName = "g1_coop_nmpc_nlp" + layoutSuffix(layout);
+    const std::string nlpName = "g1_coop_nmpc_nlp";
     solver.generate_dependencies(nlpName + ".c");
 
     // 2. Model functions used by the controller outside the solver, and the NLP bounds.
@@ -412,7 +405,7 @@ int main(int argc, char** argv)
                        std::vector<std::string>{}, {"lbg", "ubg"});
     Function barrierClass("barrier_class", std::vector<SX>{}, {SX(DM(cls))},
                           std::vector<std::string>{}, {"cls"});
-    const std::string funcName = "g1_coop_nmpc_funcs" + layoutSuffix(layout);
+    const std::string funcName = "g1_coop_nmpc_funcs";
     Dict cgOpts;
     cgOpts["with_header"] = false;
     CodeGenerator cg(funcName + ".c", cgOpts);

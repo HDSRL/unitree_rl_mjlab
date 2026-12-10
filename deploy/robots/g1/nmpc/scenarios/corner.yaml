@@ -1,7 +1,6 @@
 # Corner: 3 m along x through a gate, then a 90 deg left turn while moving 3 m along y,
 # with a pillar on the inside of the corner and a second gate on the new leg.
 # The formation has to rotate 90 deg in a tight space. Format: see advisor.yaml.
-sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 59
 waypoints:
   - [3.0, 0.0, 0.85,  0, 21]   # peak 0.27 m/s

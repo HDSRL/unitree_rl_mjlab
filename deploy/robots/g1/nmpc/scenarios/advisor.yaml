@@ -1,21 +1,28 @@
-# The advisor's scenario (g1_params.m): carry the box 4 m along x and turn it 45 deg in 24 s,
-# past four spheres near the straight path. Run 30 s.
+# The advisor's path (g1_params.m): carry the box 4 m along x and turn it 45 deg in 24 s,
+# past four obstacles near the straight path. Run 30 s.
 #
-# Scenario format (every scenario file):
+# Every scenario: two G1s in the carry pose (the policy's "up" preset) carry the lab's box
+# (0.59 x 0.385 x 0.165 m, 1.5 kg) taped to their rubber dummy hands. The NMPC and the pose are
+# fixed (coop_nmpc_params.hpp); a scenario sets the task and, for tests, the simulator.
+#
+# Scenario format:
 #   tsim:       run length [s]
 #   waypoints:  the payload starts at (0, 0, 0.85), level, yaw 0, and visits these in order:
 #               [x, y, z, yaw_deg, duration_s] or [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s].
 #               Each segment: straight line, quintic timing, angles ramped with the same timing,
 #               stop at the waypoint (the advisor's reference, segment by segment).
-#   obstacles:  [x, y, z, radius]. Spheres for the payload and the hands (z = height of the
-#               center, 0.85 = payload height), vertical cylinders for the robot bases.
-#   sim_grasp:  optional, sim only: rigid (default, full welds), position (ball joints at the
-#               grasp points: the palms may rotate on the box) or rest (no grasp: the box rests on
-#               the palms, needs palm_tilt_deg: 45). The NMPC always assumes a rigid grasp.
-#   palm_tilt_deg: optional, palms turned up-and-in by this angle about the fingers' axis
-#               (0 = facing each other, the NMPC's hand frame; 45 = cradle).
+#   obstacles:  [x, y, z, radius] or [x, y, z, radius, 1]: spheres for the payload and the hands
+#               (z = height of the center), vertical cylinders for the robot bases; a 5th number
+#               1 = hanging from above (the robot bases ignore it).
+# Optional, tests and simulator only:
+#   sim_grasp:  tape (default) or rest (no tape: the box can slide off)
+#   sim_tape:   {limit_N: 30, solref: [0.05, 1.0]}: tape strength (tears above limit_N for 10 ms)
+#   sim_box:    {half, dz, friction, mass}: another box (default: the lab's, 0.14 m above the palms)
+#   payload_estimate: box (default: mocap on the box), palms or hybrid
+#   grasp_monitor, command_monitor: limits of the coordinator's safety layers (g1_coop_nmpc.cpp)
+#   test_faults: corrupted NMPC commands, to test the command monitor (fault.yaml)
+#   palm_tilt_deg, squeeze_m, pregrasp_m: hand details (defaults 45, 0, 0.04)
 # After editing, regenerate the MuJoCo scene: simulate/scripts/make_coop_scene.py <this file>
-sim_box: {half: [0.295, 0.1925, 0.0825], mass: 1.5}   # the lab box, welded between the palms (sim only)
 tsim: 30
 waypoints:
   - [4.0, 0.0, 0.85, 45, 24]
@@ -23,4 +30,4 @@ obstacles:
   - [1.50,  0.45, 0.85, 0.20]
   - [3.00, -0.50, 0.85, 0.20]
   - [2.20, -0.70, 0.85, 0.15]
-  - [0.80,  0.55, 0.85, 0.20]   # moved from y = 0.45 so the start is safe (g1_params.m)
+  - [0.80,  0.55, 0.85, 0.20]

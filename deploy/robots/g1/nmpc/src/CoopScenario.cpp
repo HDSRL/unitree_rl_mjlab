@@ -61,8 +61,15 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             obs_.push_back({v[0], v[1], v[2], v[3]});
         }
     }
-    simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "rigid";
-    layout_ = root["nmpc_layout"] ? root["nmpc_layout"].as<std::string>() : "advisor";
+    simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "tape";
+    if (simGrasp_ != "tape" && simGrasp_ != "rest") {
+        std::cerr << "CoopScenario: sim_grasp is tape or rest" << std::endl;
+        exit(1);
+    }
+    if (root["nmpc_layout"]) {
+        std::cerr << "CoopScenario: nmpc_layout is gone (one pose: the carry pose); remove it" << std::endl;
+        exit(1);
+    }
     // Per hand (order 1L 1R 2L 2R) or one number for all four.
     auto perHand = [&](const char* key, double scale, double fallback, double out[4]) {
         for (int h = 0; h < 4; h++) out[h] = fallback;
@@ -78,16 +85,15 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             for (int h = 0; h < 4; h++) out[h] = root[key].as<double>() * scale;
         }
     };
-    perHand("palm_tilt_deg", M_PI / 180.0, 0.0, palmTilt_);
+    perHand("palm_tilt_deg", M_PI / 180.0, 45.0 * M_PI / 180.0, palmTilt_);   // default: the carry pose (45 deg)
     perHand("squeeze_m", 1.0, 0.0, squeeze_);
-    pregrasp_ = root["pregrasp_m"] ? root["pregrasp_m"].as<double>() : (simGrasp_ == "rest" ? 0.04 : 0.0);
+    pregrasp_ = root["pregrasp_m"] ? root["pregrasp_m"].as<double>() : 0.04;
     if (root["sim_box"] && root["sim_box"]["half"]) simBoxHalf_ = root["sim_box"]["half"].as<std::vector<double>>();
-    estimate_ = root["payload_estimate"] ? root["payload_estimate"].as<std::string>() : "palms";
+    estimate_ = root["payload_estimate"] ? root["payload_estimate"].as<std::string>() : "box";
     if (estimate_ != "palms" && estimate_ != "box" && estimate_ != "hybrid") {
         std::cerr << "CoopScenario: payload_estimate is palms, box or hybrid" << std::endl;
         exit(1);
     }
-    if (simGrasp_ != "rest" && simGrasp_ != "tape") estimate_ = "box";
     // Optional grasp_monitor: {enabled: true, pos_m: 0.05, rot_deg: 20, cycles: 2}
     // Optional command_monitor: {enabled, step_m, step_deg, rot_deg, box_min: [x,y,z], box_max: [x,y,z], cycles}
     if (const YAML::Node cm = root["command_monitor"]) {
@@ -126,9 +132,9 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         if (gm["cycles"]) graspMonCycles_ = gm["cycles"].as<int>();
     }
     resetSlots();
-    std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s, grasp %s, layout %s\n"
+    std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s, box %s\n"
                 "  palm tilt %.0f %.0f %.0f %.0f deg, squeeze %.3f %.3f %.3f %.3f m, pre-grasp %.3f m\n",
-                name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_, simGrasp_.c_str(), layout_.c_str(),
+                name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_, simGrasp_ == "tape" ? "taped" : "NOT taped",
                 palmTilt_[0] * 180 / M_PI, palmTilt_[1] * 180 / M_PI, palmTilt_[2] * 180 / M_PI, palmTilt_[3] * 180 / M_PI,
                 squeeze_[0], squeeze_[1], squeeze_[2], squeeze_[3], pregrasp_);
     if (graspMonOn_)

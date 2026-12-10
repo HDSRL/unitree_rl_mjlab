@@ -6,12 +6,13 @@
 //       pelvis and box poses from the simulator ("sim mocap"), runs the NMPC at 10 Hz and
 //       writes each robot's command to shared memory for its g1_ctrl (state CoopNMPC).
 //   ./g1_coop_nmpc --ideal [--scenario NAME] [--mumps]
-//       Exact replay of main_g1_coop_nmpc.m: ideal WBC tracking (plant = Fd) plus projection
-//       onto the grasp manifold. Used to check this C++ port against the MATLAB run.
+//       The loop of main_g1_coop_nmpc.m: ideal WBC tracking (plant = Fd) plus projection onto
+//       the grasp manifold, no robots. A quick check of a scenario. (With the advisor's own
+//       parameters it matched his MATLAB run exactly: git history up to b760417.)
 //
 // IPOPT uses MA57 (--mumps: MUMPS, what the MATLAB run used).
 // --scenario: nmpc/scenarios/NAME.yaml (obstacles, payload waypoints, run length), or a path to
-// a .yaml file. Default: advisor (the scenario of g1_params.m). In the sim, start the matching
+// a .yaml file. Default: advisor (the path of g1_params.m). In the sim, start the matching
 // scene: src/assets/robots/unitree_g1/xmls/scene_two_g1_coop_NAME.xml.
 // Run from deploy/robots/g1/build (the .so files are there). Logs go to
 // deploy/robots/g1/log/coop_nmpc/. Plot a log with nmpc/matlab/plot_coop_nmpc_log.m.
@@ -205,7 +206,7 @@ static void fitPayloadToPalms(const CoopNMPCParams& P, const simWorldIPC& w, Eig
 // Step 1 of Sec. 9.1: measured bases (pelvis x, y, yaw) and payload pose, then the hands are put
 // on the rigid grasps (projectToGrasp). yawPrev keeps each yaw continuous (no jump at +-pi),
 // so the warm start never sees a 2 pi step.
-// Payload pose: welded box -> the box's own pose. Resting box (fromPalms) -> fitted to the four
+// Payload pose: "box" -> the box's own pose (mocap on the box). "palms" -> fitted to the four
 // palms: the robots control the palms and the box only sits on them, so following the box
 // would make the hands chase it when it slides (that dropped it in the first test).
 static void measuredState(const CoopNMPC& nmpc, const simWorldIPC& w, double yawPrev[2], double x[COOP_NX],
@@ -598,23 +599,22 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     const CoopNMPCParams& P = nmpc.params();
     const int nh = nmpc.numBarriers();
     const double approachMinS = 5.0;      // hands need ~2.5 s to reach the grasp poses
-    const double graspTolM = 0.03;        // palms this close to the grasp points before welding
+    const double graspTolM = 0.03;        // palms this close to the pre-grasp poses before lifting
     const double graspTolDeg = 15.0;
-    const double graspWaitMaxS = 10.0;    // weld anyway after this long (with a warning)
-    const double settleS = 1.0;           // after the weld: hold, let the box settle
+    const double graspWaitMaxS = 10.0;    // lift anyway after this long (with a warning)
+    const double settleS = 1.0;           // after the stand is released: hold, let the box settle
     const double statusTimeoutS = 0.5;    // a g1_ctrl that stops reporting has left
-    // Resting box (scenario sim_grasp: rest): palms first 4 cm under the box, then up to it.
-    const bool resting = scen.restingBox();
+    // The box rests on the palms: palms first pregrasp_m under the box, then up to it.
     const double liftS = 1.5;             // palms up to the box before its stand is released
 
     if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
-        std::cerr << "Start the simulator first (unitree_mujoco_multi -s .../scene_two_g1_coop.xml)" << std::endl;
+        std::cerr << "Start the simulator first (unitree_mujoco_multi -s .../scene_two_g1_coop_<scenario>.xml)" << std::endl;
         return 1;
     }
     simWorldIPC world{};
     ipc_sim_multi_g1::readWorld(world);
     if (!world.has_box) {
-        std::cerr << "The simulator scene has no payload box: use scene_two_g1_coop.xml" << std::endl;
+        std::cerr << "The simulator scene has no payload box: use scene_two_g1_coop_<scenario>.xml" << std::endl;
         return 1;
     }
     if (!ipc_coop_nmpc::initCoopIPC(true)) {
@@ -701,10 +701,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_WAIT, zero, hands[r]);
             if (bothIn) setStage(APPROACH);
         } else if (stage == APPROACH) {
-            // Hands to the grasp points of the box on its stand, relative to each measured pelvis.
-            // Resting box: first pregrasp_m away from the box along each palm's normal, so the hands
-            // come in without touching it.
-            const PalmMode approachMode = resting ? PALM_PREGRASP : PALM_PLAIN;
+            // Hands to the grasp points of the box on its stand, relative to each measured pelvis,
+            // first pregrasp_m away from the box along each palm's normal, so the hands come in
+            // without touching it.
+            const PalmMode approachMode = PALM_PREGRASP;
             for (int r = 0; r < 2; r++) {
                 handCommand(x, r, hands[r], scen, approachMode);
                 publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
@@ -719,17 +719,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 const bool close = pe < graspTolM && re < graspTolDeg;
                 if (close || now - goSince > graspWaitMaxS) {
                     std::printf("[coop] grasp: palms within %.1f cm / %.1f deg of the %s%s\n", 100 * pe, re,
-                                resting ? "pre-grasp poses" : "grasp points",
+                                "pre-grasp poses",
                                 close ? "" : "  (WARNING: tolerance not met, going on anyway)");
-                    if (resting) {
-                        setStage(LIFT);
-                    } else {
-                        simRequestIPC req{};
-                        ipc_sim_multi_g1::readRequest(req);
-                        req.grasp_request = 1;
-                        ipc_sim_multi_g1::writeRequest(req);
-                        setStage(GRASP);
-                    }
+                    setStage(LIFT);
                 } else if (now >= nextPrint) {
                     std::printf("[coop] waiting for the palms: %.1f cm / %.1f deg from the grasp points\n", 100 * pe, re);
                     nextPrint = now + 1.0;
@@ -739,8 +731,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 nextPrint = now + 1.0;
             }
         } else if (stage == LIFT) {
-            // Resting box: palms up to the grasp points under the box (still on its stand), then
-            // release the stand: from then on only contact and friction hold the box.
+            // Palms up to the grasp points under the box (still on its stand), then release the
+            // stand (the simulator also sticks the tape, if the scenario has it).
             for (int r = 0; r < 2; r++) {
                 handCommand(x, r, hands[r], scen, PALM_CONTACT);
                 publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
@@ -759,12 +751,12 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 setStage(GRASP);
             }
         } else if (stage == GRASP) {
-            // Box welded: keep the last approach targets while it settles, then start the NMPC.
+            // Box on the palms: keep the last approach targets while it settles, then start the NMPC.
             // (Re-commanding the measured box pose here would add the policy's palm tracking
             // bias every step: the box crept up 3.6 cm in 1 s that way.)
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
             double slip;
-            if (resting && world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
+            if (world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
                 std::printf("[coop] the box fell while settling (%.2f m from the palms): stopping\n", slip);
                 setStage(DONE);
             } else if (!bothIn) {
@@ -786,7 +778,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         } else if (stage == RUN) {
             const double t = now - tRun0;
             double slip = 0.0;
-            const bool dropped = resting && boxDropped(nmpc.params(), world, slip);
+            const bool dropped = boxDropped(nmpc.params(), world, slip);
             if (!handsOkSet) {                 // first RUN cycle: the settled grasp commands
                 handsOk[0] = hands[0];
                 handsOk[1] = hands[1];
@@ -797,7 +789,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             // where the constraints put them for the MEASURED payload (x is projected on the grasps).
             // A box sliding out of the hands, a torn tape or a bad measurement shows up here first.
             double gPos = 0.0, gRot = 0.0;
-            palmError(x, meas, scen, resting ? PALM_CONTACT : PALM_PLAIN, gPos, gRot);
+            palmError(x, meas, scen, PALM_CONTACT, gPos, gRot);
             const bool violated = scen.graspMonitorOn() &&
                                   (gPos > scen.graspMonitorPosM() || gRot > scen.graspMonitorRotDeg());
             graspViolations = violated ? graspViolations + 1 : 0;
@@ -850,7 +842,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 coopCommandIPC cand[2];        // the NMPC's command, checked before it is sent
                 for (int r = 0; r < 2; r++) {
                     cand[r] = hands[r];
-                    handCommand(x1, r, cand[r], scen, resting ? PALM_CONTACT : PALM_PLAIN);
+                    handCommand(x1, r, cand[r], scen, PALM_CONTACT);
                 }
                 applyTestFaults(scen, t, P.Ts, u0, cand);   // sim tests only (scenario test_faults)
 
@@ -892,7 +884,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     double hmin = 1e9;
                     for (double v : h) hmin = std::min(hmin, v);
                     double pe, re;
-                    palmError(x, world, scen, resting ? PALM_CONTACT : PALM_PLAIN, pe, re);
+                    palmError(x, world, scen, PALM_CONTACT, pe, re);
                     std::printf("t = %5.1f s | solve %4.0f ms | min h = %+.3f | payload (%.2f, %.2f, %.3f) | "
                                 "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm\n",
                                 t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe);
@@ -992,8 +984,7 @@ int main(int argc, char** argv)
     }
 
     CoopScenario scen(scenario, defaultCoopNMPCParams().po0);
-    const std::string sfx = layoutSuffix(scen.layout());   // each grasp layout has its own solver files
-    CoopNMPC nmpc("./g1_coop_nmpc_nlp" + sfx + ".so", "./g1_coop_nmpc_funcs" + sfx + ".so", linearSolver, scen.layout());
+    CoopNMPC nmpc("./g1_coop_nmpc_nlp.so", "./g1_coop_nmpc_funcs.so", linearSolver);
     if (!estimate.empty()) {
         if (estimate != "box" && estimate != "palms" && estimate != "hybrid") {
             std::cerr << "--estimate must be box, palms or hybrid" << std::endl;

@@ -1,0 +1,12 @@
+# Test, payload drop: advisor.yaml WITHOUT the tape. The box only rests on the palms (contact and
+# friction) and slides off while walking. The grasp monitor (coordinator) stops the NMPC; the
+# robots stand and hold their hands. Format: see advisor.yaml.
+sim_grasp: rest
+tsim: 30
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 24]
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]

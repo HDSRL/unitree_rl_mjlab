@@ -51,9 +51,7 @@ private:
 public:
     // nlpLib, funcLib: paths of the two .so files. Prints and exits if one cannot be loaded.
     // linearSolver: "ma57" (default) or "mumps" (what the MATLAB run used).
-    // layout: grasp layout of coop_nmpc_params.hpp; it must be the one the .so files were built with.
-    CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver = "ma57",
-             const std::string& layout = "advisor");
+    CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver = "ma57");
 
     // Forget the warm start: the next solve starts like the first step of the MATLAB loop.
     void reset();

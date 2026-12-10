@@ -92,7 +92,17 @@ struct CoopNMPCParams
     double ipoptTol;
 };
 
-// Fill the struct with the numbers of g1_params.m.
+// Box center above the palm plane [m]: sim calibration calib_rest.yaml (the box settled at
+// 0.142 m, equal force on the four palms).
+#define CARRY_BOX_DZ 0.14
+
+// The numbers of g1_params.m (the advisor's), except the grasp geometry: the hardware carry pose.
+// Carry pose = the policy's "up" preset (deploy.yaml of hands/v25_27dof): palms at x 0.28,
+// y +-0.13 in front of the pelvis, turned 45 deg up-and-in, the pose of the single-robot hardware
+// tests. The lab's box (0.59 x 0.385 x 0.165 m, 1.5 kg) rests on the four palms, taped on, so the
+// hands are 0.26 m apart under it, near its ends (x +-0.25), and each pelvis is 0.25 + 0.28 =
+// 0.53 m from the box center. (The advisor's: palms on the box corners 0.40 m apart, pelvises at
+// 0.60 m: git history up to b760417.)
 inline CoopNMPCParams defaultCoopNMPCParams()
 {
     CoopNMPCParams P;
@@ -106,46 +116,53 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     const int rob[4] = {0, 0, 1, 1};
     const int side[4] = {0, 1, 0, 1};
     for (int h = 0; h < 4; h++) { P.rob[h] = rob[h]; P.side[h] = side[h]; }
-    P.b1_0[0] = -0.60; P.b1_0[1] = 0.0; P.b1_0[2] = 0.0;
-    P.b2_0[0] =  0.60; P.b2_0[1] = 0.0; P.b2_0[2] = M_PI;
+    P.b1_0[0] = -0.53; P.b1_0[1] = 0.0; P.b1_0[2] = 0.0;
+    P.b2_0[0] =  0.53; P.b2_0[1] = 0.0; P.b2_0[2] = M_PI;
 
-    // Payload and rigid grasps
-    P.box[0] = 0.25; P.box[1] = 0.20; P.box[2] = 0.05;
+    // Payload (the lab's box, half sizes) and the grasps: palm points in the payload frame
+    P.box[0] = 0.295; P.box[1] = 0.1925; P.box[2] = 0.0825;
     P.po0[0] = 0.0; P.po0[1] = 0.0; P.po0[2] = 0.85;
-    const double r[4][3] = {{-0.25,  0.20, 0.0},
-                            {-0.25, -0.20, 0.0},
-                            { 0.25, -0.20, 0.0},
-                            { 0.25,  0.20, 0.0}};
+    const double r[4][3] = {{-0.25,  0.13, 0.0},
+                            {-0.25, -0.13, 0.0},
+                            { 0.25, -0.13, 0.0},
+                            { 0.25,  0.13, 0.0}};
     const double Qyaw[4] = {0.0, 0.0, M_PI, M_PI};   // Q = {eye(3), eye(3), Rz(pi), Rz(pi)}
     for (int h = 0; h < 4; h++) {
         for (int i = 0; i < 3; i++) P.r[h][i] = r[h][i];
         P.Qyaw[h] = Qyaw[h];
     }
 
-    // Preferred pelvis-relative hand poses and workspace ellipsoids
-    const double xiL[3] = {0.35,  0.20, 0.10};
-    const double xiR[3] = {0.35, -0.20, 0.10};
+    // Preferred pelvis-relative hand poses (the "up" preset; hands at 0.85 m = zbar + 0.10) and
+    // workspace ellipsoids. Sideways +-0.08 m (advisor: 0.12): wider would let a palm reach the
+    // robot's centerline, outside the command monitor's box.
+    const double xiL[3] = {0.28,  0.13, 0.10};
+    const double xiR[3] = {0.28, -0.13, 0.10};
     for (int i = 0; i < 3; i++) {
         P.xibar[0][i] = xiL[i]; P.xibar[1][i] = xiR[i];
         P.xibar[2][i] = xiL[i]; P.xibar[3][i] = xiR[i];
     }
-    P.wsAxes[0] = 0.15; P.wsAxes[1] = 0.12; P.wsAxes[2] = 0.12;
+    P.wsAxes[0] = 0.15; P.wsAxes[1] = 0.08; P.wsAxes[2] = 0.12;
 
     // Collision envelopes
     P.torsoOff[0] = 0.0; P.torsoOff[1] = 0.0; P.torsoOff[2] = 0.25;
     P.rhoH = 0.05; P.rhoT = 0.17; P.delI = 0.05;
-    const double a[4][3] = {{ 0.125,  0.10, 0.0},
-                            { 0.125, -0.10, 0.0},
-                            {-0.125,  0.10, 0.0},
-                            {-0.125, -0.10, 0.0}};
+    // Payload collision pieces (Type II): flattened ellipsoids at the box (CARRY_BOX_DZ above the
+    // palm plane), 0.23 m wide and 0.15 m tall: together they cover the box, corners included (any
+    // obstacle the barriers allow stays >= 4.7 cm from it), without the extra height of the
+    // advisor's 0.17 m spheres (needed to pass over or under an obstacle). Margin 5 cm: 3 cm left
+    // only 0.2-0.6 cm over a post with the walking robots.
+    const double a[4][3] = {{ 0.125,  0.10, CARRY_BOX_DZ},
+                            { 0.125, -0.10, CARRY_BOX_DZ},
+                            {-0.125,  0.10, CARRY_BOX_DZ},
+                            {-0.125, -0.10, CARRY_BOX_DZ}};
     for (int m = 0; m < 4; m++) for (int i = 0; i < 3; i++) P.a[m][i] = a[m][i];
-    P.rhom = 0.17; P.delII = 0.05;
-    P.rhomV = P.rhom;                 // spheres, as in g1_params.m
+    P.rhom = 0.23; P.delII = 0.05;
+    P.rhomV = 0.15;
     P.delIII = 0.05;
     P.useBaseCbf = true;
     P.rhoB = 0.25; P.delV = 0.05;
 
-    // Static obstacles and the payload reference: nmpc/scenarios/advisor.yaml
+    // Static obstacles and the payload reference: nmpc/scenarios/*.yaml
 
     // Discrete CBF decay rates
     for (int c = 0; c < 5; c++) P.beta[c] = 0.3;
@@ -174,52 +191,5 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     return P;
 }
 
-// Grasp layouts: where each palm sits on the box (r, in the payload frame) and where each hand
-// prefers to be relative to its pelvis (xibar). "advisor" = g1_params.m (all palms on the box
-// corners, facing each other). "side_palm" = rubber dummy hands, no grasp: each robot presses its
-// LEFT palm on a long side face of the box and holds its RIGHT palm up under the box (the palm
-// turn is done by the coordinator, palm_tilt_deg in the scenario; the NMPC's hand frame is
-// unchanged). Box 0.58 x 0.31 x 0.10 m; the rubber palm surface is 4.5 cm from the palm point.
-// Each layout has its own solver files: g1_coop_nmpc_nlp_<layout>.so ("advisor": no suffix).
-inline bool applyGraspLayout(CoopNMPCParams& P, const std::string& layout)
-{
-    if (layout == "advisor") return true;
-    if (layout == "tape") {
-        // Taped cradle box (advisor_tape.yaml): grasp points as g1_params.m, but the payload's
-        // collision pieces (Type II) sit at the box, 0.13 m above the palm plane (the payload
-        // frame), and are flattened ellipsoids, 0.23 m wide and 0.15 m tall: together they cover
-        // the lab's 0.59 x 0.385 x 0.165 m box, corners included (any obstacle the barriers allow
-        // stays >= 4.7 cm from the box), without the extra height of 0.17 m spheres.
-        P.box[0] = 0.295; P.box[1] = 0.1925; P.box[2] = 0.0825;
-        for (int m = 0; m < 4; m++) P.a[m][2] = 0.13;
-        P.rhom = 0.23;
-        P.rhomV = 0.15;
-        P.delII = 0.05;                   // 3 cm left only 0.2-0.6 cm over a post with the real robots
-        return true;
-    }
-    if (layout == "side_palm") {
-        const double r[4][3] = {{-0.25,  0.20,  0.0},     // A left:  on the +y side face
-                                {-0.25, -0.08, -0.095},   // A right: palm up under the box (4.5 cm palm + 5 cm half height)
-                                { 0.25, -0.20,  0.0},     // B left:  on the -y side face
-                                { 0.25,  0.08, -0.095}};  // B right: palm up under the box
-        for (int h = 0; h < 4; h++) {
-            for (int i = 0; i < 3; i++) P.r[h][i] = r[h][i];
-            // Preferred pelvis-relative pose = this grasp with the pelvis 0.6 m from the box center
-            // (as in g1_params.m): x 0.35, lateral and height from r. In each robot's own frame the
-            // left hand is at +y; height relative to zbar (0.75) with the box at 0.85.
-            const double lateral = (h % 2 == 0) ? std::fabs(r[h][1]) : -std::fabs(r[h][1]);
-            P.xibar[h][0] = 0.35;
-            P.xibar[h][1] = lateral;
-            P.xibar[h][2] = 0.10 + r[h][2];
-        }
-        return true;
-    }
-    return false;
-}
-
-inline std::string layoutSuffix(const std::string& layout)
-{
-    return layout == "advisor" ? std::string("") : "_" + layout;
-}
 
 #endif

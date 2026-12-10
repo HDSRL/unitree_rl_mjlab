@@ -1,16 +1,8 @@
-# Command monitor test: advisor_tape.yaml with corrupted NMPC commands (sim only, test_faults).
+# Test, command monitor: advisor.yaml with corrupted NMPC commands (test_faults).
 #   t =  5 s: robot A left palm target 15 cm down for one step   -> not sent, 1 held cycle, resume
 #   t =  9 s: robot B walking command +0.8 m/s for 0.2 s           -> not sent, 2 held cycles, resume
-#   t = 14 s: robot A right palm target sinks at 0.1 m/s (no jump) -> stop (workspace box, or the
-#             grasp monitor if the taped box tilts first)
+#   t = 14 s: robot A right palm target sinks at 0.1 m/s (no jump) -> stop at the workspace edge
 # Format: see advisor.yaml.
-sim_grasp: tape
-palm_tilt_deg: 45
-squeeze_m: 0.0
-pregrasp_m: 0.04
-payload_estimate: box          # taped: box and hands move together, the box pose anchors the estimate
-sim_box: {half: [0.295, 0.1925, 0.0825], dz: 0.13, friction: 0.8, mass: 1.5}   # the lab box
-sim_tape: {limit_N: 30, solref: [0.05, 1.0]}
 tsim: 30
 waypoints:
   - [4.0, 0.0, 0.85, 45, 24]
