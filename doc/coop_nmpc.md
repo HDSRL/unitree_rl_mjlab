@@ -42,6 +42,13 @@ nearest to the formation. Results with the walking sim robots (carry pose, 2026-
 | `tear` (test) | `advisor` with 10 N tape: tears mid-walk | grasp monitor stops the NMPC, robots hold |
 | `fault` (test) | `advisor` with corrupted NMPC commands | command monitor holds or stops |
 | `calib_rest` | robots standing, untaped box placed high: where it settles | box center 0.142 m above the palms |
+| `mocap_fault` (test) | `advisor` with OptiTrack faults: a body lost 0.15 s, payload 0.3 m off for 0.08 s, G1_b 0.3 m off for 1 s | hold and resume; rejected, never used; stop after 0.3 s |
+| `rotated` (test) | `advisor` placed at (1, 2), turned 90 deg (`sim_start`) | same as `advisor` seen from the box: final 1 cm apart |
+| `zero_check` (test) | box 8 cm higher on its stand than the carry pose expects | zeroing finds 7.8 cm: no start |
+
+Waypoints and obstacles are in the **scenario frame**: x, y and yaw relative to the box when the run
+starts (x from robot A to robot B), heights above the floor. The coordinator places the scenario
+at the measured box when RUN starts, so on hardware the formation can start anywhere in the room.
 
 New scenario: write `NAME.yaml`, then `python3 simulate/scripts/make_coop_scene.py
 deploy/robots/g1/nmpc/scenarios/NAME.yaml` (writes `scene_two_g1_coop_NAME.xml`), and check it
@@ -50,10 +57,13 @@ without robots: `./g1_coop_nmpc --ideal --scenario NAME`.
 ## How it fits together
 
 ```
+ OptiTrack -> multi_mocap_bridge (hardware)  |  sim_mocap (sim)  -> UDP 127.0.0.1:15000, 120 Hz
+                                                                     G1_a torso, G1_b torso, payload
  g1_coop_nmpc  (coordinator, one process, 10 Hz)
    CoopNMPC class: loads g1_coop_nmpc_nlp.so (IPOPT + MA57) and g1_coop_nmpc_funcs.so
-   reads:  pelvis + box poses   <- /multi_g1_sim_data_ipc_v4 (sim; mocap on hardware)
-           palms (forward kinematics) <- each g1_ctrl's status in /multi_g1_coop_nmpc_ipc
+   reads:  torso + payload poses <- UDP (MocapReceiver, config/mocap.yaml)
+           palms and torso-in-pelvis (forward kinematics) <- each g1_ctrl's status
+   pelvis = mocap torso * (FK torso in pelvis)^-1; palms = FK placed with that pelvis
    writes: per robot vx, vy, wz + palm poses -> /multi_g1_coop_nmpc_ipc
                  |                                     |
    g1_ctrl --robot a  (state CoopNMPC)        g1_ctrl --robot b  (state CoopNMPC)
@@ -94,7 +104,23 @@ scenario). The coordinator and both `g1_ctrl` must come from the same build (IPC
 
 Unattended, on the screen: `simulate/scripts/coop_nmpc_sim_test.sh --scenario NAME`
 (`--headless` for a virtual screen; options after `--` go to the coordinator, e.g. measurement
-noise `-- --noise-palm 0.5 --noise-palm-bias 1`).
+noise `-- --noise-palm 0.5 --noise-palm-bias 1`, or `-- --shadow`). The simulator scripts also start
+`sim_mocap`, the simulator as OptiTrack: the coordinator measures exactly as on hardware.
+
+Coordinator options that change what the robots do:
+- `--shadow`: everything runs and is logged, but from RUN on both robots only hold (no walking,
+  hands at the zeroed grasp). It reports the first command's distance from the held palms
+  ("ok", or "LARGE: check frames and mocap offsets"): the frame check before anything moves.
+- `--hardware`: no simulator; real robots and OptiTrack (mocap offsets of `config/mocap.yaml`).
+  RB + X: hands to the carry pose. Place and tape the box. RB + A: zeroing (1 s), then the run.
+  Logs `hw_<scenario>_...`.
+
+On hardware (one PC, the bridge to 127.0.0.1:15000):
+```bash
+./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload
+cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --shadow --scenario advisor   # first: frames
+cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --scenario advisor            # then: the run
+```
 
 With the gamepad:
 1. `simulate/scripts/run_two_g1_sim.sh -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop_NAME.xml`
@@ -123,6 +149,15 @@ of the command conversion.
 
 Soft faults, decided by the coordinator: both robots **hold** (no walking, hands at the last good
 command); a short glitch resumes, a lasting one stops for good (DONE).
+- **Mocap monitor** (`config/mocap.yaml`, `safety`): per body, a pose is new only when the bridge's
+  seq changed (the bridge re-sends the last packet when a body is lost); lost after 50 ms without a
+  new pose; a pose farther than the body can have moved (3 cm / 5 deg + 1 m/s / 120 deg/s times the
+  gap, capped at 0.1 s) is rejected, so a body is never re-placed where it cannot have walked.
+  Every cycle all three bodies fresh and plausible (heights, tilt < 30 deg, robots 0.75-1.6 m
+  apart), else hold; 3 cycles (0.3 s): stop. The start waits for a good measurement (`mocap_fault`).
+- **Grasp zeroing**: while the box settles (sim) or after taping (hardware), each hand's offset from
+  its nominal grasp on the measured box is averaged over 1 s and added to every palm target from
+  then on (no pull on the tape at the start). Beyond 5 cm / 20 deg: no start (`zero_check`).
 - **Grasp monitor**: the measured palms vs where the rigid grasp puts them for the measured box
   (needs mocap on the box). Over 5 cm / 20 deg: hold; 2 cycles in a row: stop. Catches a box
   sliding off or a tape tear (`drop`, `tear`).
@@ -139,12 +174,14 @@ gantry for each robot.
 
 ## Not done yet (hardware)
 
-- Mocap input: the coordinator still reads the pelvis and box poses from the simulator. Hardware:
-  Mocap_Est for both pelvises and the box (hand markers would be hidden by the box). Check that
-  Motive streams Z-up and that the pelvis markers are on the pelvis (the FK starts there).
-- Rotation test: a scenario rotated and moved from the origin must behave the same (frames).
+- Calibrate `config/mocap.yaml` on hardware: `torso_offset` (Motive pivot of G1_a / G1_b ->
+  torso_link) and `payload_offset` (pivot -> the palm plane under the box center; -0.2225 m with
+  the pivot at the center of the top face). Then `--hardware --shadow` must report "ok".
 - The forward-kinematics palm height assumes a flat floor and the lower foot on it: check it on
   hardware against mocap hand markers (without the box).
+- Two robots from one PC (two network adapters, one namespace each): script not written yet.
+- `run_hand_speed` (config.yaml) is still the training value 0.5 m/s; 0.15 suggested (hardware
+  config: needs a decision).
 
 # History: setups tried before the carry pose (removed 2026-12-09; code in git up to b760417)
 
