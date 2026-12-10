@@ -23,11 +23,13 @@ SCENARIO=advisor
 HEADLESS=""
 OUT="/tmp/coop_nmpc_$(date +%Y-%m-%d_%H-%M-%S)"
 COORD_ARGS=()                                   # extra options for g1_coop_nmpc (after --)
+REAL_MOCAP=""                                   # --real-mocap: no sim_mocap; the real bridge or a replay sends
 while [ $# -gt 0 ]; do                          # read the options one by one
     case "$1" in
         --scenario) SCENARIO="$2"; shift 2 ;;
         --headless) HEADLESS=yes; shift ;;
         --out)      OUT="$2"; shift 2 ;;
+        --real-mocap) REAL_MOCAP=yes; shift ;;
         --)         shift; COORD_ARGS=("$@"); break ;;   # the rest is for the coordinator
         *) echo "Usage: $0 [--scenario NAME] [--headless] [--out DIR] [-- COORDINATOR OPTIONS]"; exit 1 ;;
     esac
@@ -40,10 +42,20 @@ if [ ! -f "$REPO/$SCENE" ] || [ ! -f "$YAML" ]; then
 fi
 TSIM=$(awk '/^tsim:/ {print $2}' "$YAML")       # run length of the scenario [s]
 SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v5
+# Never next to real robots: the cleanup stops every g1_ctrl, and both sets would share the robot
+# a/b shared memory. Refuse if a g1_ctrl or a coordinator already runs on this PC.
+if pgrep -x g1_ctrl > /dev/null || pgrep -x g1_coop_nmpc > /dev/null; then
+    echo "A g1_ctrl or g1_coop_nmpc is already running on this PC (real robots?): not starting the simulation."
+    exit 1
+fi
 # The real OptiTrack bridge sends to the same UDP port as sim_mocap: the coordinator would get both.
 # (Linux keeps 15 characters of a program name: multi_mocap_bridge -> multi_mocap_bri)
-if pgrep -x multi_mocap_bri > /dev/null; then
+if [ -z "$REAL_MOCAP" ] && pgrep -x multi_mocap_bri > /dev/null; then
     echo "The real mocap bridge (multi_mocap_bridge) is running: stop it first (Ctrl+C in its terminal)."
+    exit 1
+fi
+if [ -n "$REAL_MOCAP" ] && ! pgrep -x multi_mocap_bri > /dev/null && ! pgrep -f coop_mocap_replay.py > /dev/null; then
+    echo "Real mocap: start the bridge (coop_hw_mocap_bridge.sh) or a replay (coop_mocap_replay.py) first."
     exit 1
 fi
 INPUT="$SIM_BUILD/sim_test_input"
@@ -79,7 +91,7 @@ fi
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
 sleep 2
 # The simulator as motion capture (Mocap_Est UDP packets: G1_A, G1_B, Payload), as on hardware.
-./sim_mocap > "$OUT/sim_mocap.log" 2>&1 &
+[ -z "$REAL_MOCAP" ] && ./sim_mocap > "$OUT/sim_mocap.log" 2>&1 &
 
 # 2. Per robot: a network namespace with the bridge and g1_ctrl inside (they talk DDS over lo).
 #    "sleep 7201 |" gives g1_ctrl a quiet keyboard input that never ends.

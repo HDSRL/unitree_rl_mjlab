@@ -108,6 +108,7 @@ Scripts, one per purpose (no options to remember):
 |---|---|
 | `simulate/scripts/coop_sim.sh SCENARIO` | simulation, one full run on the screen (everything starts and stops by itself) |
 | `simulate/scripts/coop_sim_shadow.sh SCENARIO` | simulation, shadow: the robots only hold once the box is on; reports the first command |
+| `simulate/scripts/coop_sim_real_mocap_shadow.sh SCENARIO` | rehearsal: sim robots, the REAL OptiTrack (calibrated offsets), shadow; needs the bridge, or a recorded session replayed with `deploy/robots/g1/scripts/coop_mocap_replay.py LOG [HH:MM:SS]` |
 | `deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh` | hardware: the OptiTrack bridge (`Mocap_Est/`, this repo) to the coordinator |
 | `deploy/robots/g1/scripts/coop_hw_mocap_check.sh` | hardware, no robot: what the coordinator would measure from OptiTrack (calibration) |
 | `deploy/robots/g1/scripts/coop_hw_shadow.sh SCENARIO` | hardware, shadow: real robots and OptiTrack, the robots only hold |

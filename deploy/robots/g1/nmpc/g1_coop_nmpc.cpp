@@ -782,7 +782,7 @@ static void carryPoseCommand(const CoopNMPCParams& P, const CoopScenario& scen, 
 
 // hardware: no simulator (motion capture and the robots only); shadow: compute and log, send hold.
 static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const std::string& tag, bool hardware,
-                  bool shadow)
+                  bool shadow, bool realMocap)
 {
     const CoopNMPCParams& P = nmpc.params();
     const int nh = nmpc.numBarriers();
@@ -804,13 +804,15 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         }
     }
     g_shadow = shadow;
-    std::printf("Mode: %s%s\n", hardware ? "HARDWARE (no simulator)" : "simulation",
+    std::printf("Mode: %s%s%s\n", hardware ? "HARDWARE (no simulator)" : "simulation",
+                realMocap && !hardware ? " with REAL OptiTrack (sim robots, real torsos and box)" : "",
                 shadow ? ", SHADOW: the robots only hold; NMPC commands are computed and logged, not sent" : "");
     if (!ipc_coop_nmpc::initCoopIPC(true)) {
         return 1;
     }
     // Motion capture: pelvis (via the torso) and payload poses, as on hardware (sim: sim_mocap).
-    const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, hardware);
+    // Real OptiTrack (hardware, or the sim rehearsal with real mocap): the calibrated offsets.
+    const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, hardware || realMocap);
     MocapReceiver mocap;
     if (!mocap.open(mcfg.port, mcfg.limits)) return 1;
     std::printf("Mocap: UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n", mcfg.port, mcfg.id[0],
@@ -1012,7 +1014,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     setStage(DONE);
                 } else {
                     g_zero.set = true;
-                    logFile = logPath(std::string(hardware ? "hw_" : "sim_") + scen.name() + (shadow ? "_shadow" : "") +
+                    logFile = logPath(std::string(hardware ? "hw_" : "sim_") + scen.name() +
+                                      (realMocap && !hardware ? "_realmocap" : "") + (shadow ? "_shadow" : "") +
                                       (tag.empty() ? "" : "_" + tag));
                     g_shadowHands[0] = hands[0];   // shadow: the robots hold this (the zeroed grasp pose)
                     g_shadowHands[1] = hands[1];
@@ -1262,10 +1265,12 @@ int main(int argc, char** argv)
     MeasNoise noise;
     bool hardware = false;                // --hardware: no simulator, the real robots and OptiTrack
     bool shadow = false;                  // --shadow: compute and log, the robots only hold
+    bool realMocap = false;               // --real-mocap: sim robots, real OptiTrack (calibrated offsets)
     const char* usage =
         "Usage: ./g1_coop_nmpc [--ideal] [--scenario NAME] [--mumps] [--estimate box|palms|hybrid] [--tag NAME]\n"
         "  [--hardware]  real robots and OptiTrack (no simulator; mocap offsets of config/mocap.yaml)\n"
         "  [--shadow]    everything runs and is logged, but the robots only hold (frame check)\n"
+        "  [--real-mocap] simulator robots with the real OptiTrack (calibrated offsets): rehearsal, with --shadow\n"
         "  sim measurement noise (standard deviations):\n"
         "  [--noise-palm CM] [--noise-palm-bias CM] [--noise-base CM] [--noise-base-yaw DEG]\n"
         "  [--noise-box CM] [--noise-box-rot DEG] [--seed N]";
@@ -1279,6 +1284,7 @@ int main(int argc, char** argv)
         else if (arg == "--tag" && hasValue) tag = argv[++i];
         else if (arg == "--hardware") hardware = true;
         else if (arg == "--shadow") shadow = true;
+        else if (arg == "--real-mocap") realMocap = true;
         else if (arg == "--noise-palm" && hasValue) noise.palmM = std::atof(argv[++i]) / 100.0;
         else if (arg == "--noise-palm-bias" && hasValue) noise.palmBiasM = std::atof(argv[++i]) / 100.0;
         else if (arg == "--noise-base" && hasValue) noise.baseM = std::atof(argv[++i]) / 100.0;
@@ -1323,5 +1329,10 @@ int main(int argc, char** argv)
         std::cerr << "--hardware: no measurement noise or test faults (sim tests only)" << std::endl;
         return 1;
     }
-    return runSim(nmpc, scen, noise, tag, hardware, shadow);
+    if (realMocap && !hardware && !shadow) {
+        std::cerr << "--real-mocap in the simulator only with --shadow (the sim robots are not where the real ones are)"
+                  << std::endl;
+        return 1;
+    }
+    return runSim(nmpc, scen, noise, tag, hardware, shadow, realMocap);
 }
