@@ -142,15 +142,18 @@ tape the box, RB + A (zeroing 1 s, then the run). L2 + B on either remote stops 
   `Payload` (markers on the box; pivot at the center of the top face). The rigid bodies may be
   oriented any way: the calibration finds each one's offset.
 - Record a still window: both robots standing in Velocity, d-pad up (carry pose), box on the
-  palms, nobody touching, ~20 s or more, while the mocap logger runs (it writes
-  `deploy/robots/g1/log/mocap/mocap_<date>.csv`; `g1_ctrl` logs the joint angles in Velocity).
+  palms, nobody touching, ~20 s or more, while `deploy/robots/g1/scripts/coop_hw_mocap_record.py`
+  records the stream (to `deploy/robots/g1/log/mocap/mocap_<date>.csv`; `g1_ctrl` logs the joint
+  angles in Velocity). `coop_hw_mocap_quality.py MOCAP_CSV [START END]` reports the stream quality
+  (poses/s, dropouts, rejected jumps, noise, payload vs torsos).
 - `deploy/robots/g1/scripts/coop_hw_mocap_calibrate.py MOCAP_CSV LOG_A LOG_B START END` (window on
   the PC clock, HH:MM:SS) prints `torso_offset_a`, `torso_offset_b`, `payload_offset` for
   `config/mocap.yaml`. It fits each torso's yaw and position so that its palms (forward kinematics,
   torso tilt from the IMU) land on the box's grasp points, and checks the pelvis height from mocap
   against the feet on the floor (independent of the fit).
-- 2026-12-10: palms within 0.8 / 0.4 cm, pelvis height within +0.8 / +0.3 cm. Recalibrate after
-  moving markers or editing a rigid body. Then `--hardware --shadow` must zero the grasp under ~2 cm
+- 2026-12-10: palms within 0.7 / 0.3 cm, pelvis height within +0.8 / +0.2 cm. Data, the exact
+  commands and a tape-check table: `deploy/robots/g1/calibration/mocap_2026-12-10/`. Keep a folder
+  like it for every calibration. Recalibrate after moving markers or editing a rigid body. Then `--hardware --shadow` must zero the grasp under ~2 cm
   and report the first command "ok".
 
 ### Stages (slow, simple, safe)

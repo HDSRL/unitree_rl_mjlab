@@ -43,15 +43,23 @@ def mocap_pose(c, body_id, t0, t1):
     b = c[(c.id == body_id) & (c.t_wall >= t0) & (c.t_wall <= t1)]
     if len(b) < 100: sys.exit(f"mocap body {body_id}: only {len(b)} poses in the window")
     P = b[["px", "py", "pz"]].to_numpy()
-    R = mean_rot(b[["qx", "qy", "qz", "qw"]].to_numpy())
-    return np.median(P, 0), R, P.std(0)
+    Q = b[["qx", "qy", "qz", "qw"]].to_numpy()
+    # Robust: drop poses more than 3 deg / 1 cm from the median (OptiTrack's one-frame tilts when a
+    # marker is mislabeled), then average.
+    R0 = mean_rot(Q)
+    for _ in range(2):
+        keep = (np.degrees((Rot.from_quat(Q) * R0.inv()).magnitude()) < 3.0) & \
+               (np.linalg.norm(P - np.median(P, 0), axis=1) < 0.01)
+        R0 = mean_rot(Q[keep])
+    print(f"   body {body_id}: {keep.sum()} of {len(b)} poses used ({len(b) - keep.sum()} outliers dropped)")
+    return np.median(P[keep], 0), R0, P[keep].std(0)
 
 def robot_fk(log, t0, t1):
     name = os.path.basename(log)                               # velocity_YYYY-MM-DD_HH-MM-SS_x.csv
     start = dt.datetime.strptime(name[9:28], "%Y-%m-%d_%H-%M-%S").timestamp()
     cols = ["timestep"] + [f"joint_pos_{i}" for i in range(27)] + ["imu_quat_w", "imu_quat_x", "imu_quat_y", "imu_quat_z"]
     d = pd.read_csv(log, usecols=cols, on_bad_lines="skip").dropna()
-    tw = start + d.timestep.to_numpy() - d.timestep.iloc[0]
+    tw = start + d.timestep.to_numpy()        # g1_ctrl's timestep: seconds since the log started (also in trimmed copies)
     d = d[(tw >= t0) & (tw <= t1)]
     if len(d) < 50: sys.exit(f"{name}: only {len(d)} rows in the window (robot not in Velocity then?)")
     q = d[[f"joint_pos_{i}" for i in range(27)]].median().to_numpy()

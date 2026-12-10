@@ -18,11 +18,12 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # still for ~20 s while the mocap logger records; the calibration script matches the palms from
 # the robots' forward kinematics with the box's grasp points (doc/coop_nmpc.md, Calibration).
 # Calibrated 2026-12-10 (coop_hw_mocap_calibrate.py, still window 15:08:35-15:10:35 of
-# log/mocap/mocap_2026-12-10_15-08-27.csv): palms on their grasp points within 0.8 cm (A) / 0.4 cm (B),
-# pelvis height mocap vs feet +0.8 / +0.3 cm. Recalibrate after moving markers or editing rigid bodies.
-torso_offset_a: {pos: [-0.0183, -0.0204, -0.2648], rpy_deg: [0.28, 1.60, -85.15]}
-torso_offset_b: {pos: [-0.0211, 0.0183, -0.2878], rpy_deg: [-0.19, 3.30, 90.71]}
-payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.26]}
+# log/mocap/mocap_2026-12-10_15-08-27.csv; data and notes in calibration/mocap_2026-12-10/): palms on
+# their grasp points within 0.7 cm (A) / 0.3 cm (B), pelvis height mocap vs feet +0.8 / +0.2 cm.
+# Recalibrate after moving markers or editing rigid bodies.
+torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
+torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
+payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped
