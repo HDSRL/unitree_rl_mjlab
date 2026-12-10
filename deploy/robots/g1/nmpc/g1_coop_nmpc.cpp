@@ -261,6 +261,19 @@ static Eigen::Matrix3d palmTiltRot(int side, double tilt)
     return Eigen::AngleAxisd(side == 0 ? -tilt : tilt, Eigen::Vector3d::UnitX()).toRotationMatrix();
 }
 
+// Grasp zeroing: where each palm actually is on the box (set once, when the box is on the palms,
+// before the run). Position offset in the payload frame, rotation offset in the hand frame, both
+// from the nominal grasp (the NMPC's grasp point and the carry tilt). Every palm target after that
+// includes them, so the NMPC carries on from the taped grasp instead of pulling the hands to the
+// nominal points through the tape.
+struct GraspZero
+{
+    bool set = false;
+    Eigen::Vector3d p[4];
+    Eigen::Matrix3d R[4];
+};
+static GraspZero g_zero;
+
 static void palmTargets(const double x[COOP_NX], const CoopScenario& scen, PalmMode mode,
                         Eigen::Vector3d pos[4], Eigen::Matrix3d rot[4])
 {
@@ -274,6 +287,34 @@ static void palmTargets(const double x[COOP_NX], const CoopScenario& scen, PalmM
         if (mode == PALM_PREGRASP) offset = -scen.pregrasp();
         if (mode == PALM_CONTACT) offset = scen.squeeze(h);
         pos[h] = Eigen::Vector3d(x[o], x[o + 1], x[o + 2]) + offset * n;
+        if (g_zero.set) {
+            pos[h] += stateRot(x + 57) * g_zero.p[h];
+            rot[h] = rot[h] * g_zero.R[h];
+        }
+    }
+}
+
+// For the zeroing: the offsets of the palm poses being commanded (hands, each in its robot's
+// heading frame, placed with the measured pelvis) from the nominal grasp of the measured payload.
+static void graspOffsets(const double x[COOP_NX], const coopCommandIPC hands[2], const CoopScenario& scen,
+                         Eigen::Vector3d dp[4], Eigen::Quaterniond dq[4])
+{
+    Eigen::Vector3d pos[4];
+    Eigen::Matrix3d rot[4];
+    palmTargets(x, scen, PALM_CONTACT, pos, rot);       // nominal: called before g_zero is set
+    const Eigen::Matrix3d Ro = stateRot(x + 57);
+    for (int r = 0; r < 2; r++) {
+        const Eigen::Matrix3d RB = rotZ(x[3 * r + 2]);
+        const Eigen::Vector3d pB(x[3 * r], x[3 * r + 1], 0.0);
+        for (int side = 0; side < 2; side++) {
+            const int h = 2 * r + side;
+            const double* hp = hands[r].hand_pos + 3 * side;
+            const double* hq = hands[r].hand_quat + 4 * side;
+            const Eigen::Vector3d pc = pB + RB * Eigen::Vector3d(hp[0], hp[1], hp[2]);   // z: height above the floor
+            const Eigen::Matrix3d Rc = RB * Eigen::Quaterniond(hq[0], hq[1], hq[2], hq[3]).normalized().toRotationMatrix();
+            dp[h] = Ro.transpose() * (pc - pos[h]);
+            dq[h] = Eigen::Quaterniond(rot[h].transpose() * Rc);
+        }
     }
 }
 
@@ -844,6 +885,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     int graspViolations = 0;
     int cmdViolations = 0;                 // command monitor: bad NMPC commands in a row
     int measViolations = 0;                // mocap: cycles in a row without a good measurement
+    int zeroN = 0;                         // grasp zeroing: samples averaged while the box settles
+    Eigen::Vector3d zeroP[4];
+    Eigen::Vector4d zeroQ[4];              // quaternion sums (w x y z), same hemisphere
     double uOk[2][3] = {};                 // last walking command sent by the NMPC (holds send 0, not stored)
     bool cmdLost = false;                  // ... too many: stop at the next cycle
 
@@ -968,38 +1012,84 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             // (Re-commanding the measured box pose here would add the policy's palm tracking
             // bias every step: the box crept up 3.6 cm in 1 s that way.)
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
+            // Grasp zeroing: average where the commanded palms are on the box while it settles.
+            if (world.grasp_active && measOk) {
+                Eigen::Vector3d dp[4];
+                Eigen::Quaterniond dq[4];
+                graspOffsets(x, hands, scen, dp, dq);
+                for (int k = 0; k < 4; k++) {
+                    if (zeroN == 0) {
+                        zeroP[k].setZero();
+                        zeroQ[k].setZero();
+                    }
+                    Eigen::Vector4d qv(dq[k].w(), dq[k].x(), dq[k].y(), dq[k].z());
+                    if (zeroN > 0 && qv.dot(zeroQ[k]) < 0) qv = -qv;    // q and -q: the same rotation
+                    zeroP[k] += dp[k];
+                    zeroQ[k] += qv;
+                }
+                zeroN++;
+            }
             double slip;
             if (world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
                 std::printf("[coop] the box fell while settling (%.2f m from the palms): stopping\n", slip);
                 setStage(DONE);
             } else if (!bothIn) {
                 setStage(DONE);
-            } else if (world.grasp_active && now - stageStart >= settleS) {
-                logFile = logPath("sim_" + scen.name() + (tag.empty() ? "" : "_" + tag));
-                // The scenario starts where the box is: its frame at the measured payload pose
-                // (x, y, yaw), the reference from the measured height (hardware: anywhere in the room).
-                const double yaw0 = std::atan2(x[57 + 1], x[57 + 0]);   // R(1,0), R(0,0) of the payload
-                scen.setStart(x[54], x[55], x[56], yaw0);
-                std::printf("[coop] scenario placed at the payload: (%.3f, %.3f), yaw %.1f deg, height %.3f m\n",
-                            x[54], x[55], yaw0 * 180 / M_PI, x[56]);
-                log.open(logFile, nh, simExtraNames());
-                scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
-                scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
-                scen.resetSlots();
-                nmpc.reset();
-                tRun0 = now;
-                // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
-                // from the start of the run.
-                for (const CoopScenario::Fault& f : scen.faults()) {
-                    if (f.kind != "mocap_freeze" && f.kind != "mocap_jump") continue;
-                    mocap.addTestFault(mcfg.id[f.body], tRun0 + f.t, tRun0 + f.t + f.duration, f.kind == "mocap_freeze",
-                                       Eigen::Vector3d(f.kind == "mocap_jump" ? f.size : 0.0, 0.0, 0.0));
+            } else if (world.grasp_active && now - stageStart >= settleS && zeroN == 0) {
+                if (now >= nextPrint) {
+                    std::printf("[coop] no measurement to zero the grasp yet\n");
+                    nextPrint = now + 1.0;
                 }
-                steps = 0;
-                solved = 0;
-                times.clear();
-                nextPrint = now;
-                setStage(RUN);
+            } else if (world.grasp_active && now - stageStart >= settleS) {
+                // Grasp zeroing: the averaged offsets become part of every palm target. Too large: the
+                // box is not where the hands are (placed wrong, or mocap offsets wrong): no start.
+                double worstP = 0.0, worstDeg = 0.0;
+                for (int k = 0; k < 4; k++) {
+                    g_zero.p[k] = zeroP[k] / zeroN;
+                    const Eigen::Vector4d qv = zeroQ[k].normalized();
+                    g_zero.R[k] = Eigen::Quaterniond(qv[0], qv[1], qv[2], qv[3]).toRotationMatrix();
+                    worstP = std::max(worstP, g_zero.p[k].norm());
+                    worstDeg = std::max(worstDeg, Eigen::AngleAxisd(g_zero.R[k]).angle() * 180 / M_PI);
+                }
+                std::printf("[coop] grasp zeroed over %d samples (cm, payload frame | deg):", zeroN);
+                for (int k = 0; k < 4; k++)
+                    std::printf("  %s (%+.1f %+.1f %+.1f | %.1f)", k == 0 ? "1L" : k == 1 ? "1R" : k == 2 ? "2L" : "2R",
+                                100 * g_zero.p[k].x(), 100 * g_zero.p[k].y(), 100 * g_zero.p[k].z(),
+                                Eigen::AngleAxisd(g_zero.R[k]).angle() * 180 / M_PI);
+                std::printf("\n");
+                if (worstP > scen.graspMonitorPosM() || worstDeg > scen.graspMonitorRotDeg()) {
+                    std::printf("[coop] NO START: a palm is %.1f cm / %.0f deg from its grasp on the box (limit "
+                                "%.1f cm / %.0f deg). Check the box placement and the mocap offsets.\n",
+                                100 * worstP, worstDeg, 100 * scen.graspMonitorPosM(), scen.graspMonitorRotDeg());
+                    setStage(DONE);
+                } else {
+                    g_zero.set = true;
+                    logFile = logPath("sim_" + scen.name() + (tag.empty() ? "" : "_" + tag));
+                    // The scenario starts where the box is: its frame at the measured payload pose
+                    // (x, y, yaw), the reference from the measured height (hardware: anywhere in the room).
+                    const double yaw0 = std::atan2(x[57 + 1], x[57 + 0]);   // R(1,0), R(0,0) of the payload
+                    scen.setStart(x[54], x[55], x[56], yaw0);
+                    std::printf("[coop] scenario placed at the payload: (%.3f, %.3f), yaw %.1f deg, height %.3f m\n",
+                                x[54], x[55], yaw0 * 180 / M_PI, x[56]);
+                    log.open(logFile, nh, simExtraNames());
+                    scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
+                    scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
+                    scen.resetSlots();
+                    nmpc.reset();
+                    tRun0 = now;
+                    // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
+                    // from the start of the run.
+                    for (const CoopScenario::Fault& f : scen.faults()) {
+                        if (f.kind != "mocap_freeze" && f.kind != "mocap_jump") continue;
+                        mocap.addTestFault(mcfg.id[f.body], tRun0 + f.t, tRun0 + f.t + f.duration, f.kind == "mocap_freeze",
+                                           Eigen::Vector3d(f.kind == "mocap_jump" ? f.size : 0.0, 0.0, 0.0));
+                    }
+                    steps = 0;
+                    solved = 0;
+                    times.clear();
+                    nextPrint = now;
+                    setStage(RUN);
+                }
             }
         } else if (stage == RUN) {
             const double t = now - tRun0;
