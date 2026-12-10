@@ -9,14 +9,20 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # HARDWARE ONLY (the simulator sends the frames themselves, so the coordinator ignores these there).
 # Where the frame the coordinator needs sits in each Motive rigid body's frame: position [m] and
 # roll, pitch, yaw [deg] (Z-Y-X) of that frame relative to the rigid body.
-#   torso:   the torso_link origin, relative to the G1_A / G1_B rigid bodies (markers on the torso).
-#            Create the rigid body with the robot standing straight, facing Motive's +x, then
-#            measure the pivot -> torso_link offset (or move the pivot there in Motive).
-#   payload: the NMPC payload frame = the palm plane under the box center, 0.14 m below the box
-#            center (CARRY_BOX_DZ): with the pivot at the center of the box's top face and the rigid
-#            body's x along the long side (robot A -> robot B), that is 0.0825 + 0.14 = 0.2225 m down.
-torso_offset: {pos: [0.0, 0.0, 0.0], rpy_deg: [0.0, 0.0, 0.0]}
-payload_offset: {pos: [0.0, 0.0, -0.2225], rpy_deg: [0.0, 0.0, 0.0]}
+#   torso_offset_a / _b: the torso_link origin of robot A / B, relative to its rigid body G1_A / G1_B
+#            (markers on the torso). Each robot has its own: the rigid bodies are not created the
+#            same way relative to the robots.
+#   payload_offset: the NMPC payload frame = the palm plane under the box center, 0.14 m below the
+#            box center (CARRY_BOX_DZ), x from robot A to robot B, relative to the Payload rigid body.
+# Calibration (no tape measure): both robots standing in Velocity, carry pose, box on the palms,
+# still for ~20 s while the mocap logger records; the calibration script matches the palms from
+# the robots' forward kinematics with the box's grasp points (doc/coop_nmpc.md, Calibration).
+# Calibrated 2026-12-10 (coop_hw_mocap_calibrate.py, still window 15:08:35-15:10:35 of
+# log/mocap/mocap_2026-12-10_15-08-27.csv): palms on their grasp points within 0.8 cm (A) / 0.4 cm (B),
+# pelvis height mocap vs feet +0.8 / +0.3 cm. Recalibrate after moving markers or editing rigid bodies.
+torso_offset_a: {pos: [-0.0183, -0.0204, -0.2648], rpy_deg: [0.28, 1.60, -85.15]}
+torso_offset_b: {pos: [-0.0211, 0.0183, -0.2878], rpy_deg: [-0.19, 3.30, 90.71]}
+payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.26]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped

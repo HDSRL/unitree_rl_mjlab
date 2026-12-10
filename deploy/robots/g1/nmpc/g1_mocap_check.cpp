@@ -44,11 +44,12 @@ int main(int argc, char** argv)
     MocapReceiver mocap;
     if (!mocap.open(cfg.port, cfg.limits)) return 1;
     std::signal(SIGINT, onSigint);
-    const Eigen::Vector3d tp = cfg.torsoOffset.translation(), pp = cfg.payloadOffset.translation();
+    const Eigen::Vector3d ta = cfg.torsoOffset[0].translation(), tb = cfg.torsoOffset[1].translation();
+    const Eigen::Vector3d pp = cfg.payloadOffset.translation();
     std::printf("Mocap check (%s), UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n",
                 sim ? "simulator, no offsets" : "hardware offsets", cfg.port, cfg.id[0], cfg.id[1], cfg.id[2], MOCAP_CONFIG);
-    std::printf("  torso_offset (%.3f %.3f %.3f) m, payload_offset (%.3f %.3f %.3f) m. Ctrl+C to stop.\n",
-                tp.x(), tp.y(), tp.z(), pp.x(), pp.y(), pp.z());
+    std::printf("  torso_offset_a (%.3f %.3f %.3f) m, torso_offset_b (%.3f %.3f %.3f) m, payload_offset (%.3f %.3f %.3f) m. "
+                "Ctrl+C to stop.\n", ta.x(), ta.y(), ta.z(), tb.x(), tb.y(), tb.z(), pp.x(), pp.y(), pp.z());
 
     const char* names[3] = {"G1_A", "G1_B", "Payload"};
     while (!g_stop) {
@@ -75,7 +76,7 @@ int main(int argc, char** argv)
             std::printf("checks: not all three bodies fresh\n");
             continue;
         }
-        const Eigen::Isometry3d torsoA = T[0] * cfg.torsoOffset, torsoB = T[1] * cfg.torsoOffset;
+        const Eigen::Isometry3d torsoA = T[0] * cfg.torsoOffset[0], torsoB = T[1] * cfg.torsoOffset[1];
         const Eigen::Isometry3d payload = T[2] * cfg.payloadOffset;
         const Eigen::Vector3d pyr = yprDeg(payload.linear());
         std::printf("payload frame (palm plane, offset applied): (%.3f %.3f %.3f) m, yaw %.1f deg\n", payload.translation().x(),

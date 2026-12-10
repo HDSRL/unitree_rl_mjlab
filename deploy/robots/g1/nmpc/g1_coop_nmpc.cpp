@@ -447,7 +447,7 @@ static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& w
 
 
 // The pelvis and box poses the NMPC needs, from motion capture, into w (palms: fkPalmsToWorld):
-//   pelvis = (mocap torso body * torsoOffset) * (torso_link in the pelvis frame, g1_ctrl's FK)^-1
+//   pelvis = (mocap torso body * torsoOffset[r]) * (torso_link in the pelvis frame, g1_ctrl's FK)^-1
 //   payload frame = mocap payload body * payloadOffset
 // False (and why) if a body was never seen or a robot sends no forward kinematics yet.
 static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, const coopStatusIPC st[2],
@@ -476,7 +476,7 @@ static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, co
         torsoInPelvis.linear() = Eigen::Quaterniond(st[r].torso_quat[0], st[r].torso_quat[1], st[r].torso_quat[2],
                                                     st[r].torso_quat[3]).normalized().toRotationMatrix();
         torsoInPelvis.translation() = Eigen::Vector3d(st[r].torso_pos[0], st[r].torso_pos[1], st[r].torso_pos[2]);
-        const Eigen::Isometry3d pelvis = bodyPose(mc.body(cfg.id[r])) * cfg.torsoOffset * torsoInPelvis.inverse();
+        const Eigen::Isometry3d pelvis = bodyPose(mc.body(cfg.id[r])) * cfg.torsoOffset[r] * torsoInPelvis.inverse();
         const Eigen::Quaterniond q(pelvis.linear());
         for (int k = 0; k < 3; k++) w.pelvis_pos[r][k] = pelvis.translation()[k];
         w.pelvis_quat[r][0] = q.w(); w.pelvis_quat[r][1] = q.x(); w.pelvis_quat[r][2] = q.y(); w.pelvis_quat[r][3] = q.z();

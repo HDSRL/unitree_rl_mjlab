@@ -136,19 +136,22 @@ deploy/robots/g1/scripts/coop_hw_shadow.sh stage2_hold                         #
 Remotes: both FixStand -> Velocity (standing), RB + X (CoopNMPC: hands to the carry pose), place and
 tape the box, RB + A (zeroing 1 s, then the run). L2 + B on either remote stops both robots.
 
-### Calibration (config/mocap.yaml), with `coop_hw_mocap_check.sh`
+### Calibration (config/mocap.yaml)
 
-- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_A`, `G1_B` (torso markers), `Payload` (top-face
-  markers, asymmetric).
-- Create `G1_A` with robot A standing upright (FixStand) square to Motive's +x (a tape line on the
-  floor), the same for `G1_B`: the rigid body axes are then the robot's (yaw matters most: 5 deg
-  moves the palm targets ~3.5 cm). `torso_offset.pos`: the torso_link origin (on the waist yaw axis,
-  4.4 cm above the pelvis origin) in the rigid body frame; a few cm are fine (they mostly cancel,
-  and the grasp zeroing takes the rest).
-- Create `payload` with the box's long side along +x; pivot at the center of the top face: then
-  `payload_offset` is `[0, 0, -0.2225]` (0.0825 half height + 0.14 to the palm plane). Its x must
-  point from robot A to robot B when the robots stand at the box (the check prints it).
-- Good enough when the shadow run zeroes the grasp under ~2 cm and reports the first command "ok".
+- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_A`, `G1_B` (torso markers; G1_A on robot a),
+  `Payload` (markers on the box; pivot at the center of the top face). The rigid bodies may be
+  oriented any way: the calibration finds each one's offset.
+- Record a still window: both robots standing in Velocity, d-pad up (carry pose), box on the
+  palms, nobody touching, ~20 s or more, while the mocap logger runs (it writes
+  `deploy/robots/g1/log/mocap/mocap_<date>.csv`; `g1_ctrl` logs the joint angles in Velocity).
+- `deploy/robots/g1/scripts/coop_hw_mocap_calibrate.py MOCAP_CSV LOG_A LOG_B START END` (window on
+  the PC clock, HH:MM:SS) prints `torso_offset_a`, `torso_offset_b`, `payload_offset` for
+  `config/mocap.yaml`. It fits each torso's yaw and position so that its palms (forward kinematics,
+  torso tilt from the IMU) land on the box's grasp points, and checks the pelvis height from mocap
+  against the feet on the floor (independent of the fit).
+- 2026-12-10: palms within 0.8 / 0.4 cm, pelvis height within +0.8 / +0.3 cm. Recalibrate after
+  moving markers or editing a rigid body. Then `--hardware --shadow` must zero the grasp under ~2 cm
+  and report the first command "ok".
 
 ### Stages (slow, simple, safe)
 
