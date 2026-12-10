@@ -2,8 +2,9 @@
 # HARDWARE, REAL RUN: the NMPC drives both robots and the taped box. Asks for the safety checklist
 # first. Run coop_hw_shadow.sh with the same scenario and setup before this one.
 #   deploy/robots/g1/scripts/coop_hw_run.sh SCENARIO
-# Then on the remotes as for the shadow run: FixStand -> Velocity, RB + X, place and tape the box,
-# RB + A. L2 + B on either remote stops both robots (Passive).
+# Then on the remotes (each robot): L2 + up (FixStand), R2 + A (Velocity), d-pad up (carry pose),
+# strap the box, RB + X (CoopNMPC: the hands stay), RB + A on one remote (zeroing 1 s, then the run).
+# End: RB + Y (Velocity, the hands stay), unstrap, Y (default hands). L2 + B stops both (Passive).
 # Log: deploy/robots/g1/log/coop_nmpc/hw_SCENARIO_<date>.csv
 G1_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCENARIO="${1:?Usage: $0 SCENARIO   (a file in deploy/robots/g1/nmpc/scenarios, without .yaml)}"

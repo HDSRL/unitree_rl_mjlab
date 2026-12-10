@@ -3,6 +3,7 @@
 
 #include "isaaclab/envs/mdp/observations/observations.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -32,6 +33,23 @@ inline Eigen::Quaternionf glideQuat(const Eigen::Quaternionf& target,
     return next;
 }
 
+// The hand target of the last policy step, kept across FSM states (each state has its own env).
+// A state entered DIRECTLY from another policy state (Velocity <-> CoopNMPC: the last update is
+// at most a few policy steps old) starts from it, so switching states never moves the hands (the
+// box may be strapped to them). Entered from FixStand (no recent update), it starts from the
+// default palms, as in training.
+struct LastHandTarget
+{
+    std::vector<float> goal, goalQuat, target, targetQuat;
+    std::chrono::steady_clock::time_point stamp;
+    bool valid = false;
+};
+inline LastHandTarget& lastHandTarget()
+{
+    static LastHandTarget last;   // one per process (one robot per g1_ctrl)
+    return last;
+}
+
 // Append a rotation as "6D": column 0, then column 1 of its matrix (6 numbers).
 // The third column is the cross product of the first two, so it adds nothing.
 inline void append6D(const Eigen::Quaternionf& q, std::vector<float>& out)
@@ -53,13 +71,24 @@ inline Eigen::Quaternionf readQuat(const std::vector<float>& v, int i)
 // 18 numbers: [L xyz, R xyz, L 6D, R 6D], the hand targets in the heading frame.
 REGISTER_OBSERVATION(hand_pose_command)
 {
-    // 1. First call after a reset: start at the default palms (matches training).
+    // 1. First call after a reset: start at the default palms (matches training), or, when this
+    //    state was entered directly from another policy state, where that one left the hands.
     //    Also check the config once, so a typo stops the program at startup, not mid-run.
     if (env->hand_target.empty()) {
-        env->hand_target = params["default"].as<std::vector<float>>();
-        env->hand_target_quat = params["default_quat"].as<std::vector<float>>();
-        env->hand_goal = env->hand_target;
-        env->hand_goal_quat = env->hand_target_quat;
+        const LastHandTarget& last = lastHandTarget();
+        const double age = std::chrono::duration<double>(std::chrono::steady_clock::now() - last.stamp).count();
+        if (last.valid && age < 0.1) {
+            env->hand_target = last.target;
+            env->hand_target_quat = last.targetQuat;
+            env->hand_goal = last.goal;
+            env->hand_goal_quat = last.goalQuat;
+            std::cout << "hand_pose_command: hands kept from the previous state" << std::endl;
+        } else {
+            env->hand_target = params["default"].as<std::vector<float>>();
+            env->hand_target_quat = params["default_quat"].as<std::vector<float>>();
+            env->hand_goal = env->hand_target;
+            env->hand_goal_quat = env->hand_target_quat;
+        }
         for (std::string name : {"up", "down", "left", "right"}) {
             if (params["presets"][name]["pos"].as<std::vector<float>>().size() != 6 ||
                 params["presets"][name]["quat"].as<std::vector<float>>().size() != 8) {
@@ -136,7 +165,16 @@ REGISTER_OBSERVATION(hand_pose_command)
         env->hand_target_quat[4 * h + 3] = next.z();
     }
 
-    // 6. The 18 numbers the policy sees: both positions, then both 6D rotations.
+    // 6. Remember where the hands are going, for a direct switch to another policy state.
+    LastHandTarget& last = lastHandTarget();
+    last.goal = env->hand_goal;
+    last.goalQuat = env->hand_goal_quat;
+    last.target = env->hand_target;
+    last.targetQuat = env->hand_target_quat;
+    last.stamp = std::chrono::steady_clock::now();
+    last.valid = true;
+
+    // 7. The 18 numbers the policy sees: both positions, then both 6D rotations.
     std::vector<float> obs = env->hand_target;
     for (int h = 0; h < 2; h++) {
         append6D(readQuat(env->hand_target_quat, 4 * h), obs);

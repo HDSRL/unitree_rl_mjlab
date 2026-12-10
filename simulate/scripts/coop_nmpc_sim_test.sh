@@ -40,6 +40,12 @@ if [ ! -f "$REPO/$SCENE" ] || [ ! -f "$YAML" ]; then
 fi
 TSIM=$(awk '/^tsim:/ {print $2}' "$YAML")       # run length of the scenario [s]
 SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v5
+# The real OptiTrack bridge sends to the same UDP port as sim_mocap: the coordinator would get both.
+# (Linux keeps 15 characters of a program name: multi_mocap_bridge -> multi_mocap_bri)
+if pgrep -x multi_mocap_bri > /dev/null; then
+    echo "The real mocap bridge (multi_mocap_bridge) is running: stop it first (Ctrl+C in its terminal)."
+    exit 1
+fi
 INPUT="$SIM_BUILD/sim_test_input"
 XVFB_PID=""
 mkdir -p "$OUT"
@@ -97,8 +103,9 @@ sleep 5
 "$INPUT" bands_lower;  sleep 3     # lower the bands: feet on the ground, bands still holding
 "$INPUT" press RT+A;   sleep 3     # Velocity (standing, zero sticks)
 "$INPUT" bands_off;    sleep 3     # the policy balances alone
-"$INPUT" press RB+X;   sleep 7     # CoopNMPC: hands move to the grasp poses
-"$INPUT" press RB+A                # start: weld the box, run the NMPC for TSIM seconds
+"$INPUT" press up;     sleep 4     # carry pose (the policy's up preset), no NMPC: palms under the box
+"$INPUT" press RB+X;   sleep 4     # CoopNMPC: the hands stay; the coordinator holds the carry pose
+"$INPUT" press RB+A                # start: stand released, tape stuck, zeroing, then the NMPC for TSIM s
 # Wait until the coordinator has finished the run (its summary line), at most TSIM + 40 s.
 for ((i = 0; i < (TSIM + 40) * 2; i++)); do
     grep -q "^Solved" "$OUT/coordinator.log" && break

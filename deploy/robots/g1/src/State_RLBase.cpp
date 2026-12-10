@@ -487,7 +487,8 @@ bool State_RLBase::safety_limits_exceeded()
 
 void State_RLBase::coop_enter()
 {
-    // Start with "no command": stand still, hands keep the policy's default goal.
+    // Start with "no command": stand still, hands keep their goal (the previous state's, when
+    // entered from Velocity: hand_pose_command carries it over).
     env->external_cmd = true;
     env->external_vel = {0.0f, 0.0f, 0.0f};
     env->external_hand_goal.clear();

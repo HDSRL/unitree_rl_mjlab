@@ -133,8 +133,20 @@ deploy/robots/g1/scripts/run_g1_ctrl.sh b eth_g1b                              #
 deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh                              # terminal 4
 deploy/robots/g1/scripts/coop_hw_shadow.sh stage2_hold                         # terminal 5
 ```
-Remotes: both FixStand -> Velocity (standing), RB + X (CoopNMPC: hands to the carry pose), place and
-tape the box, RB + A (zeroing 1 s, then the run). L2 + B on either remote stops both robots.
+Remote sequence (the same in sim: the sim scripts press it):
+
+| Step | Buttons (each robot) | What happens |
+|---|---|---|
+| 1 | L2 + up, then R2 + A | FixStand, then Velocity |
+| 2 | d-pad up | carry pose (the policy's up preset), no NMPC |
+| 3 | - | strap the box on (sim: it waits on its stand above the palms) |
+| 4 | RB + X | CoopNMPC: the hands stay where they are |
+| 5 | RB + A (one remote) | start: zeroing 1 s (sim: stand released, tape stuck), then the NMPC |
+| end | RB + Y, then Y | back to Velocity (hands stay); unstrap; Y: default hands |
+| stop | L2 + B (either remote) | both robots Passive |
+
+Switching directly between Velocity and CoopNMPC keeps the hand targets (g1_ctrl carries them over),
+so a strapped box is never pulled; coming from FixStand the hands start at the default pose.
 
 ### Calibration (config/mocap.yaml)
 

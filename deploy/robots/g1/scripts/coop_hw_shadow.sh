@@ -6,8 +6,9 @@
 #
 # Before: two_g1_hw_netns.sh up ..., run_g1_ctrl.sh a / b, coop_hw_mocap_bridge.sh.
 #   deploy/robots/g1/scripts/coop_hw_shadow.sh SCENARIO
-# Then on the remotes: both robots FixStand -> Velocity (standing), RB + X (CoopNMPC: hands go to the
-# carry pose). Place and tape the box. RB + A: zeroing (1 s), then the shadow run. L2 + B stops both.
+# Then on the remotes (each robot): L2 + up (FixStand), R2 + A (Velocity), d-pad up (carry pose),
+# strap the box, RB + X (CoopNMPC: the hands stay), RB + A on one remote (zeroing 1 s, then the run).
+# End: RB + Y (Velocity, the hands stay), unstrap, Y (default hands). L2 + B stops both (Passive).
 # Log: deploy/robots/g1/log/coop_nmpc/hw_SCENARIO_shadow_<date>.csv
 G1_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCENARIO="${1:?Usage: $0 SCENARIO   (a file in deploy/robots/g1/nmpc/scenarios, without .yaml)}"

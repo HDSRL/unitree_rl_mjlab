@@ -15,6 +15,12 @@ BUILD_DIR="$SIM_DIR/build"
 LOG_DIR="$BUILD_DIR/logs_multi"
 SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v5"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
 mkdir -p "$LOG_DIR"
+# The real OptiTrack bridge sends to the same UDP port as sim_mocap: the coordinator would get both.
+# (Linux keeps 15 characters of a program name: multi_mocap_bridge -> multi_mocap_bri)
+if pgrep -x multi_mocap_bri > /dev/null; then
+    echo "The real mocap bridge (multi_mocap_bridge) is running: stop it first (Ctrl+C in its terminal)."
+    exit 1
+fi
 
 sudo -v || exit 1                               # ask for the sudo password now, once
 sudo "$SIM_DIR/scripts/two_g1_netns.sh" up > /dev/null

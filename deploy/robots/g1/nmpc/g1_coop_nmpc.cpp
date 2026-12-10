@@ -786,14 +786,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
 {
     const CoopNMPCParams& P = nmpc.params();
     const int nh = nmpc.numBarriers();
-    const double approachMinS = 5.0;      // hands need ~2.5 s to reach the grasp poses
-    const double graspTolM = 0.03;        // palms this close to the pre-grasp poses before lifting
-    const double graspTolDeg = 15.0;
-    const double graspWaitMaxS = 10.0;    // lift anyway after this long (with a warning)
-    const double settleS = 1.0;           // after the stand is released: hold, let the box settle
+    const double approachMinS = 3.0;      // after RB + X: let the hands settle at the carry pose
+    const double settleS = 1.0;           // after start: hold, average the grasp offsets (zeroing)
     const double statusTimeoutS = 0.5;    // a g1_ctrl that stops reporting has left
-    // The box rests on the palms: palms first pregrasp_m under the box, then up to it.
-    const double liftS = 1.5;             // palms up to the box before its stand is released
 
     simWorldIPC world{};                   // the simulator's truth (sim only; zeros on hardware)
     if (!hardware) {
@@ -828,11 +823,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC). "
                   << "Then RB + A to grasp the box and start." << std::endl;
 
-    enum Stage { WAIT, APPROACH, LIFT, GRASP, RUN, DONE };
-    const char* stageNames[] = {"WAIT", "APPROACH", "LIFT (palms up to the box)", "GRASP (settling)", "RUN", "DONE"};
+    enum Stage { WAIT, APPROACH, GRASP, RUN, DONE };
+    const char* stageNames[] = {"WAIT", "APPROACH (hands at the carry pose; RB + A to start)", "GRASP (zeroing)", "RUN", "DONE"};
     Stage stage = WAIT;
     double stageStart = ipc_coop_nmpc::coopNow();
-    double goSince = -1.0;
     double yawPrev[2] = {P.b1_0[2], P.b2_0[2]};
     double x[COOP_NX];
     double u0[COOP_NU];
@@ -916,7 +910,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         const simWorldIPC& logWorld = hardware ? meas : world;   // log columns "truth": the measurement on hardware
 
         // 3. Phase logic.
-        if (stage != WAIT && stage != DONE && stage != RUN && !measOk && !(hardware && stage == APPROACH)) {
+        if (stage == GRASP && !measOk) {
             // No good measurement before the run: hold (no walking, hands where they were
             // commanded) until it is back. A start waits for it.
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
@@ -926,16 +920,18 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             }
         } else if (stage == WAIT) {
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_WAIT, zero, hands[r]);
-            if (bothIn && (measOk || hardware)) {   // hardware: the carry pose needs no measurement
+            if (bothIn) {                            // the carry pose needs no measurement
                 setStage(APPROACH);
             } else if (bothIn && now >= nextPrint) {
                 std::printf("[coop] both robots in CoopNMPC, waiting for the measurement: %s\n", measWhy.c_str());
                 nextPrint = now + 1.0;
             }
-        } else if (stage == APPROACH && hardware) {
-            // Hardware: hands to the carry pose (relative to each pelvis); the operator places and
-            // tapes the box, then presses start. The start waits for a good measurement of all three
-            // bodies; the zeroing (GRASP) then checks that the box is where the hands are.
+        } else if (stage == APPROACH) {
+            // Hands at the carry pose (relative to each pelvis): where the operator put them with the
+            // up preset in Velocity (kept on entering CoopNMPC). The box is strapped on (sim: it waits
+            // on its stand above the palms). Start (RB + A) waits for a good measurement of all
+            // three bodies; sim: the stand is released and the tape sticks; then the zeroing (GRASP)
+            // checks that the box is where the hands are.
             for (int r = 0; r < 2; r++) {
                 carryPoseCommand(P, scen, r, hands[r]);
                 publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
@@ -944,62 +940,20 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 std::cout << "[coop] a robot left CoopNMPC" << std::endl;
                 setStage(WAIT);
             } else if (go && now - stageStart >= approachMinS && measOk) {
-                std::printf("[coop] start: box taped on, zeroing the grasp\n");
+                if (hardware) {
+                    std::printf("[coop] start: box on the palms, zeroing the grasp\n");
+                } else {
+                    simRequestIPC req{};
+                    ipc_sim_multi_g1::readRequest(req);
+                    req.grasp_request = 1;            // sim: release the stand, stick the tape
+                    ipc_sim_multi_g1::writeRequest(req);
+                    std::printf("[coop] start: stand released, box on the palms, zeroing the grasp\n");
+                }
                 setStage(GRASP);
             } else if (go && now >= nextPrint) {
-                std::printf("[coop] start pressed: %s\n", now - stageStart < approachMinS ? "hands still moving"
+                std::printf("[coop] start pressed: %s\n", now - stageStart < approachMinS ? "hands still settling"
                                                                                          : measWhy.c_str());
                 nextPrint = now + 1.0;
-            }
-        } else if (stage == APPROACH) {
-            // Hands to the grasp points of the box on its stand, relative to each measured pelvis,
-            // first pregrasp_m away from the box along each palm's normal, so the hands come in
-            // without touching it.
-            const PalmMode approachMode = PALM_PREGRASP;
-            for (int r = 0; r < 2; r++) {
-                handCommand(x, r, hands[r], scen, approachMode);
-                publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
-            }
-            if (!bothIn) {
-                std::cout << "[coop] a robot left CoopNMPC" << std::endl;
-                setStage(WAIT);
-            } else if (go && now - stageStart >= approachMinS) {
-                if (goSince < 0.0) goSince = now;
-                double pe, re;
-                palmError(x, world, scen, approachMode, pe, re);
-                const bool close = pe < graspTolM && re < graspTolDeg;
-                if (close || now - goSince > graspWaitMaxS) {
-                    std::printf("[coop] grasp: palms within %.1f cm / %.1f deg of the %s%s\n", 100 * pe, re,
-                                "pre-grasp poses",
-                                close ? "" : "  (WARNING: tolerance not met, going on anyway)");
-                    setStage(LIFT);
-                } else if (now >= nextPrint) {
-                    std::printf("[coop] waiting for the palms: %.1f cm / %.1f deg from the grasp points\n", 100 * pe, re);
-                    nextPrint = now + 1.0;
-                }
-            } else if (go && now >= nextPrint) {
-                std::printf("[coop] start pressed, hands still moving (%.1f s)\n", now - stageStart);
-                nextPrint = now + 1.0;
-            }
-        } else if (stage == LIFT) {
-            // Palms up to the grasp points under the box (still on its stand), then release the
-            // stand (the simulator also sticks the tape, if the scenario has it).
-            for (int r = 0; r < 2; r++) {
-                handCommand(x, r, hands[r], scen, PALM_CONTACT);
-                publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
-            }
-            if (!bothIn) {
-                setStage(DONE);
-            } else if (now - stageStart >= liftS) {
-                double fn = 0.0;
-                for (int k = 0; k < 4; k++) fn += world.hand_fn[k];
-                std::printf("[coop] palms under the box: contact force %.1f N (%.1f %.1f %.1f %.1f): releasing the stand\n",
-                            fn, world.hand_fn[0], world.hand_fn[1], world.hand_fn[2], world.hand_fn[3]);
-                simRequestIPC req{};
-                ipc_sim_multi_g1::readRequest(req);
-                req.grasp_request = 1;
-                ipc_sim_multi_g1::writeRequest(req);
-                setStage(GRASP);
             }
         } else if (stage == GRASP) {
             // Box on the palms: keep the last approach targets while it settles, then start the NMPC.
