@@ -102,6 +102,8 @@ public:
     // targets). Empty until the first step. CoopNMPC sends them to the coordinator.
     std::vector<float> palm_meas_pos;   // 6 numbers: L xyz, R xyz [m]
     std::vector<float> palm_meas_quat;  // 8 numbers: L w x y z, R w x y z
+    std::vector<float> torso_meas_pos;  // 3 numbers: torso_link origin in the PELVIS frame [m] (forward kinematics)
+    std::vector<float> torso_meas_quat; // 4 numbers: w x y z, torso_link in the pelvis frame
 
 };
 

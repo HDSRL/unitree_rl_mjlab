@@ -1,0 +1,19 @@
+# Motion capture for the cooperative NMPC (g1_coop_nmpc).
+# OptiTrack (Motive, Z up) -> VRPN -> Mocap_Est's multi_mocap_bridge on this PC, started as
+#   ./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload
+# The bridge numbers the rigid bodies in the order of its arguments: G1_a = 0, G1_b = 1, payload = 2.
+# In the simulator, simulate/build/sim_mocap sends the same packets (the sim scripts start it).
+udp_port: 15000
+bodies: {robot_a: 0, robot_b: 1, payload: 2}
+
+# HARDWARE ONLY (the simulator sends the frames themselves, so the coordinator ignores these there).
+# Where the frame the coordinator needs sits in each Motive rigid body's frame: position [m] and
+# roll, pitch, yaw [deg] (Z-Y-X) of that frame relative to the rigid body.
+#   torso:   the torso_link origin, relative to the G1_a / G1_b rigid bodies (markers on the torso).
+#            Create the rigid body with the robot standing straight, facing Motive's +x, then
+#            measure the pivot -> torso_link offset (or move the pivot there in Motive).
+#   payload: the NMPC payload frame = the palm plane under the box center, 0.14 m below the box
+#            center (CARRY_BOX_DZ): with the pivot at the center of the box's top face and the rigid
+#            body's x along the long side (robot A -> robot B), that is 0.0825 + 0.14 = 0.2225 m down.
+torso_offset: {pos: [0.0, 0.0, 0.0], rpy_deg: [0.0, 0.0, 0.0]}
+payload_offset: {pos: [0.0, 0.0, -0.2225], rpy_deg: [0.0, 0.0, 0.0]}

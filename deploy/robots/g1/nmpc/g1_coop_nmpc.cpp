@@ -40,6 +40,8 @@
 #include "CoopLog.hpp"
 #include "CoopNMPC.hpp"
 #include "CoopScenario.hpp"
+#include "MocapReceiver.hpp"
+#include <yaml-cpp/yaml.h>
 #include "IPC_coop_nmpc.hpp"            // coordinator <-> g1_ctrl
 #include "IPC_sim_structs_multi_g1.hpp"  // simulator ground truth (sim only)
 
@@ -356,6 +358,95 @@ static void fkPalmsToWorld(const coopStatusIPC st[2], const simWorldIPC& w, FkPa
     }
 }
 
+// Motion capture (config/mocap.yaml): which bridge body is which, and (hardware only) where the
+// torso_link and the NMPC payload frame sit in the Motive rigid bodies.
+struct MocapConfig
+{
+    int port = 15000;
+    int id[3] = {0, 1, 2};                                    // robot A torso, robot B torso, payload
+    Eigen::Isometry3d torsoOffset = Eigen::Isometry3d::Identity();    // torso_link in the rigid body
+    Eigen::Isometry3d payloadOffset = Eigen::Isometry3d::Identity();  // payload frame in the rigid body
+};
+
+static Eigen::Isometry3d readOffset(const YAML::Node& n)
+{
+    Eigen::Isometry3d T = Eigen::Isometry3d::Identity();
+    if (!n) return T;
+    const std::vector<double> p = n["pos"].as<std::vector<double>>();
+    const std::vector<double> rpy = n["rpy_deg"].as<std::vector<double>>();
+    T.translation() = Eigen::Vector3d(p[0], p[1], p[2]);
+    T.linear() = (Eigen::AngleAxisd(rpy[2] * M_PI / 180, Eigen::Vector3d::UnitZ()) *
+                  Eigen::AngleAxisd(rpy[1] * M_PI / 180, Eigen::Vector3d::UnitY()) *
+                  Eigen::AngleAxisd(rpy[0] * M_PI / 180, Eigen::Vector3d::UnitX())).toRotationMatrix();
+    return T;
+}
+
+// hardware = false: the simulator's bridge sends the torso_link and payload frames themselves, so
+// the offsets are identity.
+static MocapConfig loadMocapConfig(const std::string& path, bool hardware)
+{
+    MocapConfig c;
+    const YAML::Node root = YAML::LoadFile(path);
+    c.port = root["udp_port"].as<int>();
+    c.id[0] = root["bodies"]["robot_a"].as<int>();
+    c.id[1] = root["bodies"]["robot_b"].as<int>();
+    c.id[2] = root["bodies"]["payload"].as<int>();
+    for (int i = 0; i < 3; i++) {
+        if (c.id[i] < 0 || c.id[i] >= MOCAP_MAX_BODIES) {
+            std::cerr << path << ": body ids must be 0.." << MOCAP_MAX_BODIES - 1 << std::endl;
+            exit(1);
+        }
+    }
+    if (hardware) {
+        c.torsoOffset = readOffset(root["torso_offset"]);
+        c.payloadOffset = readOffset(root["payload_offset"]);
+    }
+    return c;
+}
+
+static Eigen::Isometry3d bodyPose(const MocapBody& b)
+{
+    Eigen::Isometry3d T = Eigen::Isometry3d::Identity();
+    T.linear() = b.q.toRotationMatrix();
+    T.translation() = b.p;
+    return T;
+}
+
+// The pelvis and box poses the NMPC needs, from motion capture, into w (palms: fkPalmsToWorld):
+//   pelvis = (mocap torso body * torsoOffset) * (torso_link in the pelvis frame, g1_ctrl's FK)^-1
+//   payload frame = mocap payload body * payloadOffset
+// False (and why) if a body was never seen or a robot sends no forward kinematics yet.
+static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, const coopStatusIPC st[2],
+                             simWorldIPC& w, std::string& why)
+{
+    const char* names[3] = {"G1_a", "G1_b", "payload"};
+    for (int i = 0; i < 3; i++) {
+        if (!mc.body(cfg.id[i]).seen) {
+            why = std::string("no mocap pose of ") + names[i] + " yet";
+            return false;
+        }
+    }
+    for (int r = 0; r < 2; r++) {
+        if (st[r].palm_valid != 1) {
+            why = std::string("robot ") + (r == 0 ? "A" : "B") + " sends no forward kinematics (not in CoopNMPC)";
+            return false;
+        }
+        Eigen::Isometry3d torsoInPelvis = Eigen::Isometry3d::Identity();
+        torsoInPelvis.linear() = Eigen::Quaterniond(st[r].torso_quat[0], st[r].torso_quat[1], st[r].torso_quat[2],
+                                                    st[r].torso_quat[3]).normalized().toRotationMatrix();
+        torsoInPelvis.translation() = Eigen::Vector3d(st[r].torso_pos[0], st[r].torso_pos[1], st[r].torso_pos[2]);
+        const Eigen::Isometry3d pelvis = bodyPose(mc.body(cfg.id[r])) * cfg.torsoOffset * torsoInPelvis.inverse();
+        const Eigen::Quaterniond q(pelvis.linear());
+        for (int k = 0; k < 3; k++) w.pelvis_pos[r][k] = pelvis.translation()[k];
+        w.pelvis_quat[r][0] = q.w(); w.pelvis_quat[r][1] = q.x(); w.pelvis_quat[r][2] = q.y(); w.pelvis_quat[r][3] = q.z();
+    }
+    const Eigen::Isometry3d payload = bodyPose(mc.body(cfg.id[2])) * cfg.payloadOffset;
+    const Eigen::Quaterniond q(payload.linear());
+    for (int k = 0; k < 3; k++) w.box_pos[k] = payload.translation()[k];
+    w.box_quat[0] = q.w(); w.box_quat[1] = q.x(); w.box_quat[2] = q.y(); w.box_quat[3] = q.z();
+    return true;
+}
+
 static std::vector<std::string> simExtraNames()
 {
     std::vector<std::string> n = {"vmeas_1x", "vmeas_1y", "wmeas_1z", "vmeas_2x", "vmeas_2y", "wmeas_2z"};
@@ -385,6 +476,11 @@ static std::vector<std::string> simExtraNames()
     // the rotation angle between them [deg]. NaN while a robot sends no palms.
     for (const char* h : {"1L", "1R", "2L", "2R"})
         for (const char* a : {"dx", "dy", "dz", "drot"}) n.push_back(std::string("fk_") + h + "_" + a);
+    // What the NMPC measured (mocap + forward kinematics + test noise) minus the simulator's truth:
+    // each pelvis x, y [m] and yaw [deg]; the payload frame x, y, z [m] and rotation [deg].
+    for (const char* r : {"A", "B"})
+        for (const char* a : {"dx", "dy", "dyaw"}) n.push_back(std::string("mc_") + r + "_" + a);
+    for (const char* a : {"dx", "dy", "dz", "drot"}) n.push_back(std::string("mc_box_") + a);
     return n;
 }
 
@@ -437,6 +533,14 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
         const Eigen::AngleAxisd d(quatToRot(w.palm_quat[h]).transpose() * g_fk.rot[h]);
         e.push_back(std::fabs(d.angle()) * 180.0 / M_PI);
     }
+    for (int r = 0; r < 2; r++) {
+        e.push_back(x[3 * r] - w.pelvis_pos[r][0]);
+        e.push_back(x[3 * r + 1] - w.pelvis_pos[r][1]);
+        e.push_back(wrapToPi(x[3 * r + 2] - quatYaw(w.pelvis_quat[r])) * 180.0 / M_PI);
+    }
+    for (int i = 0; i < 3; i++) e.push_back(x[54 + i] - w.box_pos[i]);
+    const Eigen::AngleAxisd db(quatToRot(w.box_quat).transpose() * stateRot(x + 57));
+    e.push_back(std::fabs(db.angle()) * 180.0 / M_PI);
     return e;
 }
 
@@ -620,6 +724,12 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     if (!ipc_coop_nmpc::initCoopIPC(true)) {
         return 1;
     }
+    // Motion capture: pelvis (via the torso) and payload poses, as on hardware (sim: sim_mocap).
+    const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, false);
+    MocapReceiver mocap;
+    if (!mocap.open(mcfg.port)) return 1;
+    std::printf("Mocap: UDP port %d, bodies G1_a = %d, G1_b = %d, payload = %d (%s)\n", mcfg.port, mcfg.id[0],
+                mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     std::signal(SIGINT, onSigint);
     std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC). "
               << "Then RB + A to grasp the box and start." << std::endl;
@@ -679,13 +789,15 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         }
         const bool bothIn = in[0] && in[1];
 
-        // 2. Measurement: bases and box from the simulator, hands on the grasps.
+        // 2. Measurement, as on hardware: pelvises (via the torsos) and box from motion capture,
+        //    palms from each robot's forward kinematics placed with its measured pelvis.
+        //    world = the simulator's truth: only for the log and the sim's own steps.
         ipc_sim_multi_g1::readWorld(world);
-        simWorldIPC meas = world;              // what the sensors would report: truth + noise
-        // Palms as on hardware: each robot's forward kinematics (g1_ctrl status) placed with its
-        // pelvis pose (here the simulator's, later mocap). Only a robot that sends no palms yet
-        // (not in CoopNMPC) keeps the simulator's palm; the log compares the two (fk_*).
-        fkPalmsToWorld(st, world, g_fk);
+        mocap.poll(now);
+        simWorldIPC meas = world;              // sim-only fields (forces, tape) come along; poses replaced
+        std::string measWhy;
+        const bool measOk = measureFromMocap(mocap, mcfg, st, meas, measWhy);
+        fkPalmsToWorld(st, meas, g_fk);
         for (int h = 0; h < 4; h++) {
             if (!g_fk.valid[h]) continue;
             const Eigen::Quaterniond q(g_fk.rot[h]);
@@ -694,12 +806,27 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             meas.palm_quat[h][2] = q.y(); meas.palm_quat[h][3] = q.z();
         }
         noise.apply(meas);
-        measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
+        if (measOk) measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
 
         // 3. Phase logic.
-        if (stage == WAIT) {
+        if (stage != WAIT && stage != DONE && !measOk) {
+            // No measurement: hold (no walking, hands where they were commanded) until it is back.
+            for (int r = 0; r < 2; r++) {
+                if (stage == RUN && handsOkSet) hands[r] = handsOk[r];
+                publish(r, stage == RUN ? COOP_PHASE_RUN : COOP_PHASE_APPROACH, zero, hands[r]);
+            }
+            if (now >= nextPrint) {
+                std::printf("[coop] no measurement (%s): robots hold\n", measWhy.c_str());
+                nextPrint = now + 1.0;
+            }
+        } else if (stage == WAIT) {
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_WAIT, zero, hands[r]);
-            if (bothIn) setStage(APPROACH);
+            if (bothIn && measOk) {
+                setStage(APPROACH);
+            } else if (bothIn && now >= nextPrint) {
+                std::printf("[coop] both robots in CoopNMPC, waiting for the measurement: %s\n", measWhy.c_str());
+                nextPrint = now + 1.0;
+            }
         } else if (stage == APPROACH) {
             // Hands to the grasp points of the box on its stand, relative to each measured pelvis,
             // first pregrasp_m away from the box along each palm's normal, so the hands come in

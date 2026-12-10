@@ -28,6 +28,11 @@ PalmKinematics::PalmKinematics(std::string xmlPath, std::vector<std::string> joi
     palmSite[1] = findSite("right_palm");
     footSite[0] = findSite("left_foot");
     footSite[1] = findSite("right_foot");
+    torsoBody = mj_name2id(model, mjOBJ_BODY, "torso_link");
+    if (torsoBody < 0) {
+        std::cerr << "PalmKinematics: no body named torso_link" << std::endl;
+        exit(1);
+    }
 }
 
 PalmKinematics::~PalmKinematics()
@@ -58,6 +63,12 @@ void PalmKinematics::compute(const Eigen::VectorXf& jointPos)
         palmRot[s] = siteRotation(palmSite[s]);
         footPos[s] = sitePosition(footSite[s]);
     }
+    // 5. The torso: body position and rotation matrix (xmat: 9 numbers per body, row by row).
+    const double* p = data->xpos + 3 * torsoBody;
+    const double* R = data->xmat + 9 * torsoBody;
+    torsoPos = Eigen::Vector3d(p[0], p[1], p[2]);
+    for (int row = 0; row < 3; row++)
+        for (int col = 0; col < 3; col++) torsoRot(row, col) = R[3 * row + col];
 }
 
 int PalmKinematics::findSite(std::string name)

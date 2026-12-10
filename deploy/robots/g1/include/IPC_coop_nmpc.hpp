@@ -50,6 +50,8 @@ struct coopStatusIPC
   double palm_pos[6];     // measured palms (forward kinematics): L xyz, R xyz [m], policy
                           // heading frame, z from the floor; the frame of cmd.hand_pos
   double palm_quat[8];    // L w x y z, R w x y z, same frame
+  double torso_pos[3];    // torso_link (mocap markers) in the PELVIS frame [m], forward kinematics;
+  double torso_quat[4];   // w x y z. Valid with palm_valid. pelvis = mocap torso * this^-1
 };
 
 struct coopDataIPCBlock
@@ -65,7 +67,7 @@ struct coopDataIPCBlock
 namespace ipc_coop_nmpc {
 
 constexpr uint32_t kMagic = 0x47314350;  // "G1CP"
-constexpr uint32_t kVersion = 2;   // 2: status carries the measured palms
+constexpr uint32_t kVersion = 3;   // 2: status carries the measured palms; 3: and the torso pose
 constexpr const char kDefaultShmName[] = "/multi_g1_coop_nmpc_ipc";
 
 // Seconds on the monotonic clock. The same clock in every process of this machine,

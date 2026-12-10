@@ -46,6 +46,7 @@ private:
                                  // in the XML doesn't matter).
     int palmSite[2];             // MuJoCo's id number of each palm site. 0 = left, 1 = right.
     int footSite[2];             // MuJoCo's id number of each foot site. 0 = left, 1 = right.
+    int torsoBody;               // MuJoCo's id number of the torso_link body (mocap markers on hardware)
 
     // --- Small helpers ---
     int findSite(std::string name);          // site name -> id; stops the program if missing
@@ -59,6 +60,8 @@ public:
                                  // x/y/z axis, written in pelvis coordinates
     Eigen::Vector3d footPos[2];  // foot site position [m]; used later to estimate the
                                  // pelvis height (the lower foot stands on the floor)
+    Eigen::Vector3d torsoPos;    // torso_link origin [m] (moves with the waist joint)
+    Eigen::Matrix3d torsoRot;    // torso_link orientation (columns = its axes in pelvis coordinates)
 
     // Load the XML and look up every joint and site. Call ONCE at startup (~0.1 s).
     // A wrong path or name stops the program here, before the robot moves.
@@ -68,7 +71,7 @@ public:
     ~PalmKinematics();
 
     // Run FK for these joint angles [rad], 27 numbers in the same order as jointNames
-    // (POLICY order), and fill palmPos, palmRot and footPos.
+    // (POLICY order), and fill palmPos, palmRot, footPos, torsoPos and torsoRot.
     void compute(const Eigen::VectorXf& jointPos);
 };
 

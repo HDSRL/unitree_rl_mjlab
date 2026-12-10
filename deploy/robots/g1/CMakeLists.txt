@@ -91,9 +91,11 @@ add_executable(g1_coop_nmpc_formulation nmpc/formulation/g1_coop_nmpc_formulatio
 target_include_directories(g1_coop_nmpc_formulation PRIVATE nmpc/include)
 target_link_libraries(g1_coop_nmpc_formulation casadi)
 
-add_executable(g1_coop_nmpc nmpc/g1_coop_nmpc.cpp nmpc/src/CoopNMPC.cpp nmpc/src/CoopScenario.cpp)
+add_executable(g1_coop_nmpc nmpc/g1_coop_nmpc.cpp nmpc/src/CoopNMPC.cpp nmpc/src/CoopScenario.cpp
+                            nmpc/src/MocapReceiver.cpp)
 target_include_directories(g1_coop_nmpc PRIVATE nmpc/include ${PROJECT_SOURCE_DIR}/../../../simulate/src)
 target_link_libraries(g1_coop_nmpc casadi)
 # Logs go to deploy/robots/g1/log/coop_nmpc wherever the program is started from.
 target_compile_definitions(g1_coop_nmpc PRIVATE LOG_DIR="${PROJECT_SOURCE_DIR}/log"
-                                               SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios")
+                                               SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios"
+                                               MOCAP_CONFIG="${PROJECT_SOURCE_DIR}/config/mocap.yaml")

@@ -253,6 +253,12 @@ REGISTER_OBSERVATION(hand_pose_error)
     Eigen::Vector3d palmPos[2];
     Eigen::Matrix3d palmRot[2];
     palmsInHeadingFrame(fk, env->robot->data.root_quat_w, footSiteHeight, palmPos, palmRot);
+    // ... and the torso in the pelvis frame (the coordinator turns the mocap torso pose into the pelvis).
+    env->torso_meas_pos = {static_cast<float>(fk.torsoPos.x()), static_cast<float>(fk.torsoPos.y()),
+                           static_cast<float>(fk.torsoPos.z())};
+    const Eigen::Quaterniond tq(fk.torsoRot);
+    env->torso_meas_quat = {static_cast<float>(tq.w()), static_cast<float>(tq.x()), static_cast<float>(tq.y()),
+                            static_cast<float>(tq.z())};
     env->palm_meas_pos.resize(6);
     env->palm_meas_quat.resize(8);
     for (int h = 0; h < 2; h++) {
