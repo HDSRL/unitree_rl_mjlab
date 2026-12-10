@@ -366,6 +366,9 @@ struct MocapConfig
     int id[3] = {0, 1, 2};                                    // robot A torso, robot B torso, payload
     Eigen::Isometry3d torsoOffset = Eigen::Isometry3d::Identity();    // torso_link in the rigid body
     Eigen::Isometry3d payloadOffset = Eigen::Isometry3d::Identity();  // payload frame in the rigid body
+    MocapLimits limits;                                       // per body: stale, jump, re-acquire
+    int cycles = 3;                                           // bad NMPC cycles in a row before stopping
+    double pelvisZ[2] = {0.60, 0.95}, payloadZ[2] = {0.55, 1.20}, maxTiltDeg = 30.0, robotDist[2] = {0.75, 1.60};
 };
 
 static Eigen::Isometry3d readOffset(const YAML::Node& n)
@@ -401,7 +404,69 @@ static MocapConfig loadMocapConfig(const std::string& path, bool hardware)
         c.torsoOffset = readOffset(root["torso_offset"]);
         c.payloadOffset = readOffset(root["payload_offset"]);
     }
+    const YAML::Node sf = root["safety"];
+    c.limits.staleS = sf["stale_s"].as<double>();
+    c.limits.jumpM = sf["jump_m"].as<double>();
+    c.limits.jumpDeg = sf["jump_deg"].as<double>();
+    c.limits.vmax = sf["vmax"].as<double>();
+    c.limits.wmaxDeg = sf["wmax_deg"].as<double>();
+    c.limits.reacquireFrames = sf["reacquire_frames"].as<int>();
+    c.cycles = sf["cycles"].as<int>();
+    const auto range = [&](const char* key, double out[2]) {
+        const std::vector<double> v = sf[key].as<std::vector<double>>();
+        out[0] = v[0];
+        out[1] = v[1];
+    };
+    range("pelvis_z", c.pelvisZ);
+    range("payload_z", c.payloadZ);
+    range("robot_distance", c.robotDist);
+    c.maxTiltDeg = sf["max_tilt_deg"].as<double>();
     return c;
+}
+
+// Mocap health for the log (simExtras): per body (G1_a, G1_b, payload) the age of the last accepted
+// pose [ms] and the number of rejected poses; and whether the measurement was used this cycle.
+struct MocapLog
+{
+    double ageMs[3] = {0, 0, 0};
+    int rejected[3] = {0, 0, 0};
+    int ok = 0;
+};
+static MocapLog g_mocapLog;
+
+// Tilt from vertical of a rotation (angle between its z axis and the world z) [deg].
+static double tiltDeg(const Eigen::Matrix3d& R)
+{
+    return std::acos(std::max(-1.0, std::min(1.0, R(2, 2)))) * 180.0 / M_PI;
+}
+
+// Plausibility of a mocap measurement (bodies can be swapped or mis-tracked, not only lost).
+static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& why)
+{
+    char buf[160];
+    for (int r = 0; r < 2; r++) {
+        const double z = w.pelvis_pos[r][2];
+        const double tilt = tiltDeg(quatToRot(w.pelvis_quat[r]));
+        if (z < c.pelvisZ[0] || z > c.pelvisZ[1] || tilt > c.maxTiltDeg) {
+            std::snprintf(buf, sizeof(buf), "robot %c pelvis at height %.2f m, tilt %.0f deg: implausible", 'A' + r, z, tilt);
+            why = buf;
+            return false;
+        }
+    }
+    const double bz = w.box_pos[2];
+    const double btilt = tiltDeg(quatToRot(w.box_quat));
+    if (bz < c.payloadZ[0] || bz > c.payloadZ[1] || btilt > c.maxTiltDeg) {
+        std::snprintf(buf, sizeof(buf), "payload at height %.2f m, tilt %.0f deg: implausible", bz, btilt);
+        why = buf;
+        return false;
+    }
+    const double d = std::hypot(w.pelvis_pos[0][0] - w.pelvis_pos[1][0], w.pelvis_pos[0][1] - w.pelvis_pos[1][1]);
+    if (d < c.robotDist[0] || d > c.robotDist[1]) {
+        std::snprintf(buf, sizeof(buf), "robots %.2f m apart: implausible", d);
+        why = buf;
+        return false;
+    }
+    return true;
 }
 
 static Eigen::Isometry3d bodyPose(const MocapBody& b)
@@ -417,12 +482,19 @@ static Eigen::Isometry3d bodyPose(const MocapBody& b)
 //   payload frame = mocap payload body * payloadOffset
 // False (and why) if a body was never seen or a robot sends no forward kinematics yet.
 static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, const coopStatusIPC st[2],
-                             simWorldIPC& w, std::string& why)
+                             double now, simWorldIPC& w, std::string& why)
 {
     const char* names[3] = {"G1_a", "G1_b", "payload"};
     for (int i = 0; i < 3; i++) {
         if (!mc.body(cfg.id[i]).seen) {
             why = std::string("no mocap pose of ") + names[i] + " yet";
+            return false;
+        }
+        if (!mc.fresh(cfg.id[i], now)) {
+            char buf[120];
+            std::snprintf(buf, sizeof(buf), "mocap lost %s (last good pose %.0f ms ago)", names[i],
+                          1000 * mc.age(cfg.id[i], now));
+            why = buf;
             return false;
         }
     }
@@ -481,6 +553,11 @@ static std::vector<std::string> simExtraNames()
     for (const char* r : {"A", "B"})
         for (const char* a : {"dx", "dy", "dyaw"}) n.push_back(std::string("mc_") + r + "_" + a);
     for (const char* a : {"dx", "dy", "dz", "drot"}) n.push_back(std::string("mc_box_") + a);
+    for (const char* b : {"G1_a", "G1_b", "payload"}) {
+        n.push_back(std::string("mc_age_ms_") + b);
+        n.push_back(std::string("mc_rejected_") + b);
+    }
+    n.push_back("mc_ok");
     return n;
 }
 
@@ -541,6 +618,11 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
     for (int i = 0; i < 3; i++) e.push_back(x[54 + i] - w.box_pos[i]);
     const Eigen::AngleAxisd db(quatToRot(w.box_quat).transpose() * stateRot(x + 57));
     e.push_back(std::fabs(db.angle()) * 180.0 / M_PI);
+    for (int i = 0; i < 3; i++) {
+        e.push_back(g_mocapLog.ageMs[i]);
+        e.push_back(g_mocapLog.rejected[i]);
+    }
+    e.push_back(g_mocapLog.ok);
     return e;
 }
 
@@ -727,7 +809,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     // Motion capture: pelvis (via the torso) and payload poses, as on hardware (sim: sim_mocap).
     const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, false);
     MocapReceiver mocap;
-    if (!mocap.open(mcfg.port)) return 1;
+    if (!mocap.open(mcfg.port, mcfg.limits)) return 1;
     std::printf("Mocap: UDP port %d, bodies G1_a = %d, G1_b = %d, payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     std::signal(SIGINT, onSigint);
@@ -761,6 +843,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     bool handsOkSet = false;
     int graspViolations = 0;
     int cmdViolations = 0;                 // command monitor: bad NMPC commands in a row
+    int measViolations = 0;                // mocap: cycles in a row without a good measurement
     double uOk[2][3] = {};                 // last walking command sent by the NMPC (holds send 0, not stored)
     bool cmdLost = false;                  // ... too many: stop at the next cycle
 
@@ -793,10 +876,15 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         //    palms from each robot's forward kinematics placed with its measured pelvis.
         //    world = the simulator's truth: only for the log and the sim's own steps.
         ipc_sim_multi_g1::readWorld(world);
-        mocap.poll(now);
         simWorldIPC meas = world;              // sim-only fields (forces, tape) come along; poses replaced
         std::string measWhy;
-        const bool measOk = measureFromMocap(mocap, mcfg, st, meas, measWhy);
+        bool measOk = measureFromMocap(mocap, mcfg, st, now, meas, measWhy);
+        if (measOk) measOk = plausible(meas, mcfg, measWhy);
+        for (int i = 0; i < 3; i++) {
+            g_mocapLog.ageMs[i] = std::min(1e5, 1000 * mocap.age(mcfg.id[i], now));
+            g_mocapLog.rejected[i] = mocap.body(mcfg.id[i]).rejected;
+        }
+        g_mocapLog.ok = measOk ? 1 : 0;
         fkPalmsToWorld(st, meas, g_fk);
         for (int h = 0; h < 4; h++) {
             if (!g_fk.valid[h]) continue;
@@ -809,12 +897,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         if (measOk) measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
 
         // 3. Phase logic.
-        if (stage != WAIT && stage != DONE && !measOk) {
-            // No measurement: hold (no walking, hands where they were commanded) until it is back.
-            for (int r = 0; r < 2; r++) {
-                if (stage == RUN && handsOkSet) hands[r] = handsOk[r];
-                publish(r, stage == RUN ? COOP_PHASE_RUN : COOP_PHASE_APPROACH, zero, hands[r]);
-            }
+        if (stage != WAIT && stage != DONE && stage != RUN && !measOk) {
+            // No good measurement before the run: hold (no walking, hands where they were
+            // commanded) until it is back. A start waits for it.
+            for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
             if (now >= nextPrint) {
                 std::printf("[coop] no measurement (%s): robots hold\n", measWhy.c_str());
                 nextPrint = now + 1.0;
@@ -896,6 +982,13 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 scen.resetSlots();
                 nmpc.reset();
                 tRun0 = now;
+                // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
+                // from the start of the run.
+                for (const CoopScenario::Fault& f : scen.faults()) {
+                    if (f.kind != "mocap_freeze" && f.kind != "mocap_jump") continue;
+                    mocap.addTestFault(mcfg.id[f.body], tRun0 + f.t, tRun0 + f.t + f.duration, f.kind == "mocap_freeze",
+                                       Eigen::Vector3d(f.kind == "mocap_jump" ? f.size : 0.0, 0.0, 0.0));
+                }
                 steps = 0;
                 solved = 0;
                 times.clear();
@@ -911,24 +1004,30 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 handsOk[1] = hands[1];
                 handsOkSet = true;
             }
+            // Mocap monitor: no fresh, plausible measurement this cycle -> hold; `cycles` in a row -> stop.
+            measViolations = measOk ? 0 : measViolations + 1;
+            const bool measLost = measViolations >= mcfg.cycles;
             // Grasp monitor (safety layer, independent of the NMPC): the rigid grasp constraints say
             // each palm is at p_o + R_o r_h with a fixed orientation. Compare the MEASURED palms with
             // where the constraints put them for the MEASURED payload (x is projected on the grasps).
             // A box sliding out of the hands, a torn tape or a bad measurement shows up here first.
             double gPos = 0.0, gRot = 0.0;
             palmError(x, meas, scen, PALM_CONTACT, gPos, gRot);
-            const bool violated = scen.graspMonitorOn() &&
+            const bool violated = measOk && scen.graspMonitorOn() &&
                                   (gPos > scen.graspMonitorPosM() || gRot > scen.graspMonitorRotDeg());
-            graspViolations = violated ? graspViolations + 1 : 0;
+            if (measOk) graspViolations = violated ? graspViolations + 1 : 0;   // no news without a measurement
             const bool graspLost = graspViolations >= scen.graspMonitorCycles();
-            if (!bothIn || t >= scen.tsim() || dropped || graspLost || cmdLost) {
+            if (!bothIn || t >= scen.tsim() || dropped || graspLost || cmdLost || measLost) {
                 if (!bothIn) std::cout << "[coop] a robot left CoopNMPC: stopping both" << std::endl;
+                if (measLost)
+                    std::printf("[coop] t = %.1f s: NO GOOD MEASUREMENT for %d cycles (%s): NMPC stopped, robots "
+                                "stand and hold the hands\n", t, measViolations, measWhy.c_str());
                 if (graspLost)
                     std::printf("[coop] t = %.1f s: GRASP CONSTRAINTS VIOLATED (a palm %.1f cm / %.0f deg from its "
                                 "grasp, limit %.1f cm / %.0f deg): NMPC stopped, robots stand and hold the hands\n",
                                 t, 100 * gPos, gRot, 100 * scen.graspMonitorPosM(), scen.graspMonitorRotDeg());
                 if (dropped) std::printf("[coop] t = %.1f s: THE BOX FELL (%.2f m from the palms): stopping both\n", t, slip);
-                if (graspLost || dropped || cmdLost) {
+                if (graspLost || dropped || cmdLost || measLost) {
                     // Hold the last command sent while the grasp held, not the last one (which may
                     // already be chasing a falling box).
                     hands[0] = handsOk[0];
@@ -940,6 +1039,20 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 log.write(t, -1, 0.0, 0, x, nullptr, h.data(), 0.0, ref0, e.data());
                 log.close();
                 setStage(DONE);
+            } else if (!measOk) {
+                // No good measurement (mocap lost, jumped or implausible): hold, do not run the NMPC
+                // on old or wrong poses. Resume when it is back.
+                std::printf("[coop] t = %.1f s: %s: robots hold (%d/%d)\n", t, measWhy.c_str(), measViolations,
+                            mcfg.cycles);
+                for (int r = 0; r < 2; r++) {
+                    hands[r] = handsOk[r];
+                    publish(r, COOP_PHASE_RUN, zero, hands[r]);
+                }
+                scen.reference(t, ref0);
+                nmpc.barriers(x, obs, h.data());
+                const double u00[COOP_NU] = {};
+                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                log.write(t, 5, 0.0, 0, x, u00, h.data(), 0.0, ref0, e.data());   // ok = 5: held, no measurement
             } else if (violated) {
                 // Over the limit, not yet for long enough: pause (stand, hold the last good hands),
                 // do not follow the measurement. Resume if the next cycle is back within the limit.

@@ -1,0 +1,19 @@
+# Test, mocap safety: advisor.yaml with motion capture faults (test_faults, body 0 G1_a, 1 G1_b,
+# 2 payload):
+#   t =  5 s: G1_a not seen for 0.15 s           -> lost after 0.05 s: hold, then resume
+#   t = 10 s: payload reported 0.3 m off, 0.08 s -> poses rejected (never used); a hold only if an
+#                                                  NMPC cycle falls in the gap
+#   t = 15 s: G1_b reported 0.3 m off for 1 s    -> poses rejected, 0.3 s without: stop, robots hold
+# Format: see advisor.yaml.
+tsim: 30
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 24]
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]
+test_faults:
+  - {t: 5.0,  kind: mocap_freeze, body: 0, duration: 0.15}
+  - {t: 10.0, kind: mocap_jump,   body: 2, size: 0.3, duration: 0.08}
+  - {t: 15.0, kind: mocap_jump,   body: 1, size: 0.3, duration: 1.0}

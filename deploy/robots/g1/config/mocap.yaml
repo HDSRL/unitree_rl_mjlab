@@ -17,3 +17,23 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 #            body's x along the long side (robot A -> robot B), that is 0.0825 + 0.14 = 0.2225 m down.
 torso_offset: {pos: [0.0, 0.0, 0.0], rpy_deg: [0.0, 0.0, 0.0]}
 payload_offset: {pos: [0.0, 0.0, -0.2225], rpy_deg: [0.0, 0.0, 0.0]}
+
+# Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
+# farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped
+# at 0.1 s) is rejected, so a body is never re-placed somewhere it cannot have walked to. First
+# acquisition: reacquire_frames poses in a row that agree.
+# Every NMPC cycle: all three bodies fresh, and plausible (heights, tilt, robot distance), else the
+# robots hold (no walking, hands where they were); `cycles` bad cycles in a row: stop for good.
+# A start (RB + A) waits for a good measurement.
+safety:
+  stale_s: 0.05            # 6 frames at 120 Hz
+  jump_m: 0.03             # walking moves a torso < 1 cm per frame
+  jump_deg: 5.0
+  vmax: 1.0                # [m/s]
+  wmax_deg: 120.0          # [deg/s]
+  reacquire_frames: 12     # first acquisition: 0.1 s at 120 Hz
+  cycles: 3                # 0.3 s
+  pelvis_z: [0.60, 0.95]   # [m]; standing and walking: 0.77-0.79 (sim)
+  payload_z: [0.55, 1.20]  # [m]; the payload frame (palm plane); scenarios: 0.77-0.94
+  max_tilt_deg: 30.0       # pelvis and payload, from vertical
+  robot_distance: [0.75, 1.60]   # pelvis to pelvis [m]; scenarios: 0.99-1.25

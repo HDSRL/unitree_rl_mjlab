@@ -117,9 +117,12 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     if (const YAML::Node tf = root["test_faults"]) {
         for (const YAML::Node& f : tf) {
             Fault x{f["t"].as<double>(), f["kind"].as<std::string>(), f["hand"] ? f["hand"].as<int>() : 0,
-                    f["size"] ? f["size"].as<double>() : 0.0, f["duration"] ? f["duration"].as<double>() : 0.1};
-            if (x.kind != "jump" && x.kind != "drift" && x.kind != "velocity" && x.kind != "nan") {
-                std::cerr << "CoopScenario: test fault kind is jump, drift, velocity or nan" << std::endl;
+                    f["size"] ? f["size"].as<double>() : 0.0, f["duration"] ? f["duration"].as<double>() : 0.1,
+                    f["body"] ? f["body"].as<int>() : 0};
+            if (x.kind != "jump" && x.kind != "drift" && x.kind != "velocity" && x.kind != "nan" &&
+                x.kind != "mocap_freeze" && x.kind != "mocap_jump") {
+                std::cerr << "CoopScenario: test fault kind is jump, drift, velocity, nan, mocap_freeze or mocap_jump"
+                          << std::endl;
                 exit(1);
             }
             faults_.push_back(x);
@@ -150,8 +153,8 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     else
         std::printf("  command monitor: OFF\n");
     for (const Fault& f : faults_)
-        std::printf("  TEST FAULT at t = %.1f s: %s, hand %d, size %.2f, %.1f s\n", f.t, f.kind.c_str(), f.hand,
-                    f.size, f.duration);
+        std::printf("  TEST FAULT at t = %.1f s: %s, hand %d, body %d, size %.2f, %.2f s\n", f.t, f.kind.c_str(),
+                    f.hand, f.body, f.size, f.duration);
 }
 
 double CoopScenario::referenceDuration() const
