@@ -39,7 +39,7 @@ if [ ! -f "$REPO/$SCENE" ] || [ ! -f "$YAML" ]; then
     exit 1
 fi
 TSIM=$(awk '/^tsim:/ {print $2}' "$YAML")       # run length of the scenario [s]
-SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v4
+SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v5
 INPUT="$SIM_BUILD/sim_test_input"
 XVFB_PID=""
 mkdir -p "$OUT"
@@ -50,6 +50,7 @@ cleanup() {
     sleep 1
     pkill -u "$USER" -x g1_ctrl
     pkill -u "$USER" -x g1_shm_bridge
+    pkill -u "$USER" -x sim_mocap
     pkill -u "$USER" -f "unitree_mujoco_multi -s"   # -f: Linux cuts process names to 15 characters
     pkill -u "$USER" -f "sleep 7201"
     [ -n "$XVFB_PID" ] && kill "$XVFB_PID" 2>/dev/null
@@ -71,6 +72,8 @@ else
 fi
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
 sleep 2
+# The simulator as motion capture (Mocap_Est UDP packets: G1_a, G1_b, payload), as on hardware.
+./sim_mocap > "$OUT/sim_mocap.log" 2>&1 &
 
 # 2. Per robot: a network namespace with the bridge and g1_ctrl inside (they talk DDS over lo).
 #    "sleep 7201 |" gives g1_ctrl a quiet keyboard input that never ends.

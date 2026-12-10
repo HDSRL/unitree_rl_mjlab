@@ -64,3 +64,6 @@ add_executable(unitree_mujoco_multi ${SIM_SRC} src/main_multi.cc)
 
 # Scripted buttons and elastic bands for the two-robot simulator (tests without a gamepad).
 add_executable(sim_test_input src/sim_test_input.cc)
+
+# The simulator as motion capture: ground-truth torso and box poses as Mocap_Est UDP packets.
+add_executable(sim_mocap src/sim_mocap.cc)        # name <= 15 characters: pkill -x can match it

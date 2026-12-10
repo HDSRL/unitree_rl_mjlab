@@ -121,6 +121,8 @@ public:
             for (int k = 0; k < 4; k++) w.pelvis_quat[r][k] = q[3 + k];
             for (int k = 0; k < 3; k++) w.pelvis_linvel[r][k] = v[k];
             mju_rotVecQuat(w.pelvis_angvel[r], v + 3, q + 3);  // body -> world frame
+            for (int k = 0; k < 3; k++) w.torso_pos[r][k] = d->xpos[3 * R.torso_body + k];
+            for (int k = 0; k < 4; k++) w.torso_quat[r][k] = d->xquat[4 * R.torso_body + k];
             for (int s = 0; s < 2; s++) {
                 const int h = 2 * r + s;                     // 0 A-left, 1 A-right, 2 B-left, 3 B-right
                 const int b = R.wrist_body[s];

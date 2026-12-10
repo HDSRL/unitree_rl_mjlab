@@ -13,7 +13,7 @@ fi
 SIM_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # simulate/, wherever this script is called from
 BUILD_DIR="$SIM_DIR/build"
 LOG_DIR="$BUILD_DIR/logs_multi"
-SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v4"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
+SHM_FILE="/dev/shm/multi_g1_sim_data_ipc_v5"   # where Linux shows the shared memory as a file (name of IPC_sim_structs_multi_g1.hpp)
 mkdir -p "$LOG_DIR"
 
 sudo -v || exit 1                               # ask for the sudo password now, once
@@ -24,6 +24,7 @@ sudo "$SIM_DIR/scripts/two_g1_netns.sh" up > /dev/null
 cleanup() {
     echo "Stopping bridges and simulator..."
     pkill -INT -u "$USER" -x g1_shm_bridge      # -x: exact program name, so it cannot match this script
+    pkill -INT -u "$USER" -x sim_mocap
     kill "$SIM_PID" 2>/dev/null
 }
 trap cleanup EXIT
@@ -36,6 +37,8 @@ cd "$BUILD_DIR"
                                                 # e.g. -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop.xml
 SIM_PID=$!                                      # $! = process id of the last background program
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
+# The simulator as motion capture for g1_coop_nmpc (Mocap_Est UDP packets: G1_a, G1_b, payload).
+./sim_mocap > "$LOG_DIR/sim_mocap.log" 2>&1 &
 
 # 2. One bridge per robot, each in its own network namespace, output to a log file.
 #    One foreground sudo starts both and returns at once. setsid gives each bridge its own

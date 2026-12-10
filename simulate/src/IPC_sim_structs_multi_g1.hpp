@@ -73,6 +73,8 @@ struct simWorldIPC
   double pelvis_quat[SIM_MAX_G1][4];    // w x y z
   double pelvis_linvel[SIM_MAX_G1][3];  // world frame [m/s]
   double pelvis_angvel[SIM_MAX_G1][3];  // world frame [rad/s]
+  double torso_pos[SIM_MAX_G1][3];      // torso_link (where the mocap markers are on hardware), world [m]
+  double torso_quat[SIM_MAX_G1][4];     // w x y z
   double palm_pos[4][3];                // palm sites in NMPC hand order: A left, A right, B left, B right
   double palm_quat[4][4];               // w x y z
   int has_box;                          // 1 if the scene has the payload box (scene_two_g1_coop.xml)
@@ -112,8 +114,8 @@ struct simDataIPCBlock
 namespace ipc_sim_multi_g1 {
 
 constexpr uint32_t kMagic = 0x4731534d;  // "G1SM"
-constexpr uint32_t kVersion = 4;   // 2: world poses and requests (two G1s + box); 3: contact forces; 4: tape
-constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v4";  // _v4: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
+constexpr uint32_t kVersion = 5;   // 2: world poses and requests (two G1s + box); 3: contact forces; 4: tape; 5: torso poses
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v5";  // _v4: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
 
 // This process's handle to the shared block (same as IPCContext in the A1 code).
 // "ctx" below is short for context. Every process has its own one.
