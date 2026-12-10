@@ -50,12 +50,16 @@ if pgrep -x g1_ctrl > /dev/null || pgrep -x g1_coop_nmpc > /dev/null; then
 fi
 # The real OptiTrack bridge sends to the same UDP port as sim_mocap: the coordinator would get both.
 # (Linux keeps 15 characters of a program name: multi_mocap_bridge -> multi_mocap_bri)
-if [ -z "$REAL_MOCAP" ] && pgrep -x multi_mocap_bri > /dev/null; then
-    echo "The real mocap bridge (multi_mocap_bridge) is running: stop it first (Ctrl+C in its terminal)."
+# Mocap senders on the UDP port besides sim_mocap: the real bridge, or replays of a recording.
+NSRC=$(( $(pgrep -x multi_mocap_bri | wc -l) + $(pgrep -f "python3.*coop_mocap_replay.py" | wc -l) ))
+if [ -z "$REAL_MOCAP" ] && [ "$NSRC" -gt 0 ]; then
+    echo "A mocap bridge or replay is sending on the mocap port: stop it first (the coordinator would"
+    echo "get its poses mixed with the simulator's). Running (PID, program):"
+    pgrep -a -x multi_mocap_bri; pgrep -af "python3.*coop_mocap_replay.py" | cut -c1-100
     exit 1
 fi
-if [ -n "$REAL_MOCAP" ] && ! pgrep -x multi_mocap_bri > /dev/null && ! pgrep -f coop_mocap_replay.py > /dev/null; then
-    echo "Real mocap: start the bridge (coop_hw_mocap_bridge.sh) or a replay (coop_mocap_replay.py) first."
+if [ -n "$REAL_MOCAP" ] && [ "$NSRC" -ne 1 ]; then
+    echo "Real mocap needs exactly one source (the bridge or one replay), found $NSRC."
     exit 1
 fi
 INPUT="$SIM_BUILD/sim_test_input"

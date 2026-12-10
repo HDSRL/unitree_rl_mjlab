@@ -169,6 +169,20 @@ so a strapped box is never pulled; coming from FixStand the hands start at the d
   like it for every calibration. Recalibrate after moving markers or editing a rigid body. Then `--hardware --shadow` must zero the grasp under ~2 cm
   and report the first command "ok".
 
+Box-free calibration (no grasp assumption; preferred), with the recorder running:
+- Each robot, in Velocity, without the box: stand still ~5 s, walk straight forward ~2 m and back
+  (left stick only), turn in place a full turn each way (right stick only).
+  `coop_hw_mocap_calibrate_robots.py MOCAP_CSV LOG_A LOG_B [START END]` gives `torso_offset_a/b`:
+  yaw from the forward walk, height and tilt from the legs and the IMU standing, horizontal
+  position from the turns. In sim (known answer): yaw within 0.5 deg, tilt 0.1 deg, height 1 mm;
+  the horizontal position only within ~2 cm (the robot does not turn about a fixed point: each
+  turn's center is ~10 cm off, opposite turns roughly cancel). For a better horizontal position:
+  two temporary markers on the hip pitch motor caps (the pelvis center between them).
+- The box alone, lying flat, long side along a tape line from robot A's end to robot B's end:
+  `coop_hw_mocap_calibrate_payload.py MOCAP_CSV START END [LINE_YAW_DEG]` gives `payload_offset`.
+- Where the hands hold the box is then measured at every run by the zeroing; with this
+  calibration a large zeroing (> 2 cm) means a real placement or calibration problem.
+
 ### Stages (slow, simple, safe)
 
 Robots in gantries, one operator per remote on L2 + B. Shadow first for every new setup.
