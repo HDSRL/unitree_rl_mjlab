@@ -115,9 +115,14 @@ Coordinator options that change what the robots do:
   RB + X: hands to the carry pose. Place and tape the box. RB + A: zeroing (1 s), then the run.
   Logs `hw_<scenario>_...`.
 
-On hardware (one PC, the bridge to 127.0.0.1:15000):
+On hardware (one PC; the two-robot network setup of the shared-stop test, doc/hardware_log.md
+2026-12-09). The coordinator and the mocap bridge run in the NORMAL namespace (plain terminals):
+the coordinator reaches the two g1_ctrl through shared memory, the bridge needs the lab network.
 ```bash
-./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload
+sudo deploy/robots/g1/scripts/two_g1_hw_netns.sh up <adapter_a> <adapter_b>   # one namespace per robot
+deploy/robots/g1/scripts/run_g1_ctrl.sh a eth_g1a                              # terminal 2
+deploy/robots/g1/scripts/run_g1_ctrl.sh b eth_g1b                              # terminal 3
+./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload    # terminal 4
 cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --shadow --scenario advisor   # first: frames
 cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --scenario advisor            # then: the run
 ```
@@ -179,7 +184,6 @@ gantry for each robot.
   the pivot at the center of the top face). Then `--hardware --shadow` must report "ok".
 - The forward-kinematics palm height assumes a flat floor and the lower foot on it: check it on
   hardware against mocap hand markers (without the box).
-- Two robots from one PC (two network adapters, one namespace each): script not written yet.
 - `run_hand_speed` (config.yaml) is still the training value 0.5 m/s; 0.15 suggested (hardware
   config: needs a decision).
 
