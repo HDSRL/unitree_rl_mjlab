@@ -667,8 +667,21 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
     return e;
 }
 
+// Shadow mode (--shadow): from RUN on, every robot gets "hold" (no walking, hands at the pose of the
+// zeroed grasp) whatever the coordinator computes; the computed commands only go to the log.
+static bool g_shadow = false;
+static coopCommandIPC g_shadowHands[2];
+
 static void publish(int r, int phase, const double vel[3], const coopCommandIPC& hands)
 {
+    if (g_shadow && (phase == COOP_PHASE_RUN || phase == COOP_PHASE_DONE)) {
+        coopCommandIPC cmd = g_shadowHands[r];
+        cmd.phase = phase;
+        for (int i = 0; i < 3; i++) cmd.vel[i] = 0.0;
+        cmd.stamp = ipc_coop_nmpc::coopNow();
+        ipc_coop_nmpc::writeCommand(r, cmd);
+        return;
+    }
     coopCommandIPC cmd = hands;
     cmd.phase = phase;
     for (int i = 0; i < 3; i++) cmd.vel[i] = vel[i];
@@ -821,7 +834,27 @@ struct MeasNoise
     }
 };
 
-static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const std::string& tag)
+// The hardware carry pose for robot r, relative to its pelvis (heading frame, height above the
+// floor): the NMPC's preferred hand poses (xibar, the policy's "up" preset) with the carry tilt.
+// Needs no box: the hands go there, then the box is placed and taped on.
+static void carryPoseCommand(const CoopNMPCParams& P, const CoopScenario& scen, int r, coopCommandIPC& cmd)
+{
+    for (int side = 0; side < 2; side++) {
+        const int h = 2 * r + side;
+        cmd.hand_pos[3 * side + 0] = P.xibar[h][0];
+        cmd.hand_pos[3 * side + 1] = P.xibar[h][1];
+        cmd.hand_pos[3 * side + 2] = P.zbar[r] + P.xibar[h][2];
+        const Eigen::Quaterniond q(palmTiltRot(side, scen.palmTilt(h)));
+        cmd.hand_quat[4 * side + 0] = q.w();
+        cmd.hand_quat[4 * side + 1] = q.x();
+        cmd.hand_quat[4 * side + 2] = q.y();
+        cmd.hand_quat[4 * side + 3] = q.z();
+    }
+}
+
+// hardware: no simulator (motion capture and the robots only); shadow: compute and log, send hold.
+static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const std::string& tag, bool hardware,
+                  bool shadow)
 {
     const CoopNMPCParams& P = nmpc.params();
     const int nh = nmpc.numBarriers();
@@ -834,28 +867,38 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     // The box rests on the palms: palms first pregrasp_m under the box, then up to it.
     const double liftS = 1.5;             // palms up to the box before its stand is released
 
-    if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
-        std::cerr << "Start the simulator first (unitree_mujoco_multi -s .../scene_two_g1_coop_<scenario>.xml)" << std::endl;
-        return 1;
+    simWorldIPC world{};                   // the simulator's truth (sim only; zeros on hardware)
+    if (!hardware) {
+        if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
+            std::cerr << "Start the simulator first (unitree_mujoco_multi -s .../scene_two_g1_coop_<scenario>.xml), "
+                         "or run with --hardware" << std::endl;
+            return 1;
+        }
+        ipc_sim_multi_g1::readWorld(world);
+        if (!world.has_box) {
+            std::cerr << "The simulator scene has no payload box: use scene_two_g1_coop_<scenario>.xml" << std::endl;
+            return 1;
+        }
     }
-    simWorldIPC world{};
-    ipc_sim_multi_g1::readWorld(world);
-    if (!world.has_box) {
-        std::cerr << "The simulator scene has no payload box: use scene_two_g1_coop_<scenario>.xml" << std::endl;
-        return 1;
-    }
+    g_shadow = shadow;
+    std::printf("Mode: %s%s\n", hardware ? "HARDWARE (no simulator)" : "simulation",
+                shadow ? ", SHADOW: the robots only hold; NMPC commands are computed and logged, not sent" : "");
     if (!ipc_coop_nmpc::initCoopIPC(true)) {
         return 1;
     }
     // Motion capture: pelvis (via the torso) and payload poses, as on hardware (sim: sim_mocap).
-    const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, false);
+    const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, hardware);
     MocapReceiver mocap;
     if (!mocap.open(mcfg.port, mcfg.limits)) return 1;
     std::printf("Mocap: UDP port %d, bodies G1_a = %d, G1_b = %d, payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     std::signal(SIGINT, onSigint);
-    std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC). "
-              << "Then RB + A to grasp the box and start." << std::endl;
+    if (hardware)
+        std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC): the hands go to the "
+                     "carry pose. Place and tape the box, then RB + A: zeroing (1 s), then the run." << std::endl;
+    else
+        std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC). "
+                  << "Then RB + A to grasp the box and start." << std::endl;
 
     enum Stage { WAIT, APPROACH, LIFT, GRASP, RUN, DONE };
     const char* stageNames[] = {"WAIT", "APPROACH", "LIFT (palms up to the box)", "GRASP (settling)", "RUN", "DONE"};
@@ -919,7 +962,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         // 2. Measurement, as on hardware: pelvises (via the torsos) and box from motion capture,
         //    palms from each robot's forward kinematics placed with its measured pelvis.
         //    world = the simulator's truth: only for the log and the sim's own steps.
-        ipc_sim_multi_g1::readWorld(world);
+        if (!hardware) ipc_sim_multi_g1::readWorld(world);
+        // The box is on the palms: sim, once its stand is released; hardware, once the operator
+        // pressed start after taping it (GRASP and later).
+        const bool boxOnPalms = hardware ? (stage == GRASP || stage == RUN) : world.grasp_active == 1;
         simWorldIPC meas = world;              // sim-only fields (forces, tape) come along; poses replaced
         std::string measWhy;
         bool measOk = measureFromMocap(mocap, mcfg, st, now, meas, measWhy);
@@ -938,10 +984,11 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             meas.palm_quat[h][2] = q.y(); meas.palm_quat[h][3] = q.z();
         }
         noise.apply(meas);
-        if (measOk) measuredState(nmpc, meas, yawPrev, x, world.grasp_active ? scen.estimate() : std::string("box"));
+        if (measOk) measuredState(nmpc, meas, yawPrev, x, boxOnPalms ? scen.estimate() : std::string("box"));
+        const simWorldIPC& logWorld = hardware ? meas : world;   // log columns "truth": the measurement on hardware
 
         // 3. Phase logic.
-        if (stage != WAIT && stage != DONE && stage != RUN && !measOk) {
+        if (stage != WAIT && stage != DONE && stage != RUN && !measOk && !(hardware && stage == APPROACH)) {
             // No good measurement before the run: hold (no walking, hands where they were
             // commanded) until it is back. A start waits for it.
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
@@ -951,10 +998,29 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             }
         } else if (stage == WAIT) {
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_WAIT, zero, hands[r]);
-            if (bothIn && measOk) {
+            if (bothIn && (measOk || hardware)) {   // hardware: the carry pose needs no measurement
                 setStage(APPROACH);
             } else if (bothIn && now >= nextPrint) {
                 std::printf("[coop] both robots in CoopNMPC, waiting for the measurement: %s\n", measWhy.c_str());
+                nextPrint = now + 1.0;
+            }
+        } else if (stage == APPROACH && hardware) {
+            // Hardware: hands to the carry pose (relative to each pelvis); the operator places and
+            // tapes the box, then presses start. The start waits for a good measurement of all three
+            // bodies; the zeroing (GRASP) then checks that the box is where the hands are.
+            for (int r = 0; r < 2; r++) {
+                carryPoseCommand(P, scen, r, hands[r]);
+                publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
+            }
+            if (!bothIn) {
+                std::cout << "[coop] a robot left CoopNMPC" << std::endl;
+                setStage(WAIT);
+            } else if (go && now - stageStart >= approachMinS && measOk) {
+                std::printf("[coop] start: box taped on, zeroing the grasp\n");
+                setStage(GRASP);
+            } else if (go && now >= nextPrint) {
+                std::printf("[coop] start pressed: %s\n", now - stageStart < approachMinS ? "hands still moving"
+                                                                                         : measWhy.c_str());
                 nextPrint = now + 1.0;
             }
         } else if (stage == APPROACH) {
@@ -1013,7 +1079,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             // bias every step: the box crept up 3.6 cm in 1 s that way.)
             for (int r = 0; r < 2; r++) publish(r, COOP_PHASE_APPROACH, zero, hands[r]);
             // Grasp zeroing: average where the commanded palms are on the box while it settles.
-            if (world.grasp_active && measOk) {
+            if (boxOnPalms && measOk) {
                 Eigen::Vector3d dp[4];
                 Eigen::Quaterniond dq[4];
                 graspOffsets(x, hands, scen, dp, dq);
@@ -1030,17 +1096,17 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 zeroN++;
             }
             double slip;
-            if (world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
+            if (!hardware && world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
                 std::printf("[coop] the box fell while settling (%.2f m from the palms): stopping\n", slip);
                 setStage(DONE);
             } else if (!bothIn) {
                 setStage(DONE);
-            } else if (world.grasp_active && now - stageStart >= settleS && zeroN == 0) {
+            } else if (boxOnPalms && now - stageStart >= settleS && zeroN == 0) {
                 if (now >= nextPrint) {
                     std::printf("[coop] no measurement to zero the grasp yet\n");
                     nextPrint = now + 1.0;
                 }
-            } else if (world.grasp_active && now - stageStart >= settleS) {
+            } else if (boxOnPalms && now - stageStart >= settleS) {
                 // Grasp zeroing: the averaged offsets become part of every palm target. Too large: the
                 // box is not where the hands are (placed wrong, or mocap offsets wrong): no start.
                 double worstP = 0.0, worstDeg = 0.0;
@@ -1064,7 +1130,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     setStage(DONE);
                 } else {
                     g_zero.set = true;
-                    logFile = logPath("sim_" + scen.name() + (tag.empty() ? "" : "_" + tag));
+                    logFile = logPath(std::string(hardware ? "hw_" : "sim_") + scen.name() + (shadow ? "_shadow" : "") +
+                                      (tag.empty() ? "" : "_" + tag));
+                    g_shadowHands[0] = hands[0];   // shadow: the robots hold this (the zeroed grasp pose)
+                    g_shadowHands[1] = hands[1];
                     // The scenario starts where the box is: its frame at the measured payload pose
                     // (x, y, yaw), the reference from the measured height (hardware: anywhere in the room).
                     const double yaw0 = std::atan2(x[57 + 1], x[57 + 0]);   // R(1,0), R(0,0) of the payload
@@ -1094,7 +1163,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
         } else if (stage == RUN) {
             const double t = now - tRun0;
             double slip = 0.0;
-            const bool dropped = boxDropped(nmpc.params(), world, slip);
+            const bool dropped = !hardware && boxDropped(nmpc.params(), world, slip);   // sim truth only
             if (!handsOkSet) {                 // first RUN cycle: the settled grasp commands
                 handsOk[0] = hands[0];
                 handsOk[1] = hands[1];
@@ -1131,7 +1200,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 }
                 scen.reference(t, ref0);
                 nmpc.barriers(x, obs, h.data());
-                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, -1, 0.0, 0, x, nullptr, h.data(), 0.0, ref0, e.data());
                 log.close();
                 setStage(DONE);
@@ -1147,7 +1216,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 scen.reference(t, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const double u00[COOP_NU] = {};
-                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, 5, 0.0, 0, x, u00, h.data(), 0.0, ref0, e.data());   // ok = 5: held, no measurement
             } else if (violated) {
                 // Over the limit, not yet for long enough: pause (stand, hold the last good hands),
@@ -1161,7 +1230,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 scen.reference(t, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const double u00[COOP_NU] = {};
-                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, 2, 0.0, 0, x, u00, h.data(), 0.0, ref0, e.data());   // ok = 2: paused by the monitor
             } else {
                 // Steps 2-4 of Sec. 9.1: solve from the measurement, apply u*_0 and the hand
@@ -1181,6 +1250,27 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     handCommand(x1, r, cand[r], scen, PALM_CONTACT);
                 }
                 applyTestFaults(scen, t, P.Ts, u0, cand);   // sim tests only (scenario test_faults)
+                if (shadow && steps == 1) {
+                    // Shadow: the frame check before anything moves. The first NMPC command should put
+                    // each palm within ~1-2 cm of where it is held now (the zeroed grasp), and ask for
+                    // small walking commands; a wrong frame shows up as a large difference here.
+                    double worstP = 0.0, worstDeg = 0.0;
+                    for (int r = 0; r < 2; r++)
+                        for (int side = 0; side < 2; side++) {
+                            const double* a = cand[r].hand_pos + 3 * side;
+                            const double* b = g_shadowHands[r].hand_pos + 3 * side;
+                            const double* qa = cand[r].hand_quat + 4 * side;
+                            const double* qb = g_shadowHands[r].hand_quat + 4 * side;
+                            worstP = std::max(worstP, std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+                                                                (a[2] - b[2]) * (a[2] - b[2])));
+                            worstDeg = std::max(worstDeg, Eigen::Quaterniond(qa[0], qa[1], qa[2], qa[3]).normalized()
+                                                              .angularDistance(Eigen::Quaterniond(qb[0], qb[1], qb[2], qb[3]).normalized()) * 180 / M_PI);
+                        }
+                    std::printf("[coop] SHADOW first command: palm targets within %.1f cm / %.1f deg of the held palms; "
+                                "walking A (%.2f, %.2f, %.2f) B (%.2f, %.2f, %.2f)%s\n", 100 * worstP, worstDeg, u0[0], u0[1],
+                                u0[2], u0[15], u0[16], u0[17],
+                                worstP > 0.03 || worstDeg > 10 ? "  <-- LARGE: check frames and mocap offsets" : "  (ok)");
+                }
 
                 // Command monitor: a failed solve or an unsafe command is not sent; the robots hold
                 // (no walking, hands at the last command sent). Too many in a row: stop for good.
@@ -1213,14 +1303,14 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 nmpc.model(x, u0, xp);
                 nmpc.barriers(x, obs, h.data());
                 scen.reference(t, ref0);
-                const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
+                const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, !ok ? 0 : (why.empty() ? 1 : 3), nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0,
                           h.data(), nmpc.graspResidualInf(xp), ref0, e.data());
                 if (now >= nextPrint) {
                     double hmin = 1e9;
                     for (double v : h) hmin = std::min(hmin, v);
                     double pe, re;
-                    palmError(x, world, scen, PALM_CONTACT, pe, re);
+                    palmError(x, logWorld, scen, PALM_CONTACT, pe, re);
                     std::printf("t = %5.1f s | solve %4.0f ms | min h = %+.3f | payload (%.2f, %.2f, %.3f) | "
                                 "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm\n",
                                 t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe);
@@ -1288,8 +1378,12 @@ int main(int argc, char** argv)
     std::string estimate;                 // empty: the scenario's payload_estimate
     std::string tag;                      // added to the log name
     MeasNoise noise;
+    bool hardware = false;                // --hardware: no simulator, the real robots and OptiTrack
+    bool shadow = false;                  // --shadow: compute and log, the robots only hold
     const char* usage =
         "Usage: ./g1_coop_nmpc [--ideal] [--scenario NAME] [--mumps] [--estimate box|palms|hybrid] [--tag NAME]\n"
+        "  [--hardware]  real robots and OptiTrack (no simulator; mocap offsets of config/mocap.yaml)\n"
+        "  [--shadow]    everything runs and is logged, but the robots only hold (frame check)\n"
         "  sim measurement noise (standard deviations):\n"
         "  [--noise-palm CM] [--noise-palm-bias CM] [--noise-base CM] [--noise-base-yaw DEG]\n"
         "  [--noise-box CM] [--noise-box-rot DEG] [--seed N]";
@@ -1301,6 +1395,8 @@ int main(int argc, char** argv)
         else if (arg == "--scenario" && hasValue) scenario = argv[++i];
         else if (arg == "--estimate" && hasValue) estimate = argv[++i];
         else if (arg == "--tag" && hasValue) tag = argv[++i];
+        else if (arg == "--hardware") hardware = true;
+        else if (arg == "--shadow") shadow = true;
         else if (arg == "--noise-palm" && hasValue) noise.palmM = std::atof(argv[++i]) / 100.0;
         else if (arg == "--noise-palm-bias" && hasValue) noise.palmBiasM = std::atof(argv[++i]) / 100.0;
         else if (arg == "--noise-base" && hasValue) noise.baseM = std::atof(argv[++i]) / 100.0;
@@ -1341,5 +1437,9 @@ int main(int argc, char** argv)
             std::printf("  palm %d bias (%+.1f, %+.1f, %+.1f) cm\n", hh, 100 * noise.bias[hh][0],
                         100 * noise.bias[hh][1], 100 * noise.bias[hh][2]);
     }
-    return runSim(nmpc, scen, noise, tag);
+    if (hardware && (noise.on() || !scen.faults().empty())) {
+        std::cerr << "--hardware: no measurement noise or test faults (sim tests only)" << std::endl;
+        return 1;
+    }
+    return runSim(nmpc, scen, noise, tag, hardware, shadow);
 }
