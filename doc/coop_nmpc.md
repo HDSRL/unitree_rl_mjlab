@@ -108,6 +108,7 @@ Scripts, one per purpose (no options to remember):
 |---|---|
 | `simulate/scripts/coop_sim.sh SCENARIO` | simulation, one full run on the screen (everything starts and stops by itself) |
 | `simulate/scripts/coop_sim_shadow.sh SCENARIO` | simulation, shadow: the robots only hold once the box is on; reports the first command |
+| `deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh` | hardware: the OptiTrack bridge (`Mocap_Est/`, this repo) to the coordinator |
 | `deploy/robots/g1/scripts/coop_hw_mocap_check.sh` | hardware, no robot: what the coordinator would measure from OptiTrack (calibration) |
 | `deploy/robots/g1/scripts/coop_hw_shadow.sh SCENARIO` | hardware, shadow: real robots and OptiTrack, the robots only hold |
 | `deploy/robots/g1/scripts/coop_hw_run.sh SCENARIO` | hardware, real run (asks for the safety checklist first) |
@@ -129,7 +130,7 @@ The coordinator and the mocap bridge run in the NORMAL namespace (plain terminal
 sudo deploy/robots/g1/scripts/two_g1_hw_netns.sh up <adapter_a> <adapter_b>   # one namespace per robot
 deploy/robots/g1/scripts/run_g1_ctrl.sh a eth_g1a                              # terminal 2
 deploy/robots/g1/scripts/run_g1_ctrl.sh b eth_g1b                              # terminal 3
-./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload    # terminal 4
+deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh                              # terminal 4
 deploy/robots/g1/scripts/coop_hw_shadow.sh stage2_hold                         # terminal 5
 ```
 Remotes: both FixStand -> Velocity (standing), RB + X (CoopNMPC: hands to the carry pose), place and

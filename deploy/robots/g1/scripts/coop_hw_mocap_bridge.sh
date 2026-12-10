@@ -1,0 +1,17 @@
+#!/bin/bash
+# HARDWARE: the OptiTrack bridge for the cooperative NMPC. Reads the Motive rigid bodies G1_a, G1_b
+# and payload over VRPN and sends them at 120 Hz as UDP packets to 127.0.0.1:15000 (ids 0, 1, 2;
+# config/mocap.yaml), where coop_hw_mocap_check.sh or the coordinator listen. Run it in the NORMAL
+# network namespace (plain terminal: it needs the lab network). Ctrl+C to stop.
+#   deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh [motive_address]
+# motive_address defaults to the lab's Motive PC (Mocap_Est/README.md), e.g. 128.173.27.71:3883.
+# Build once: cd Mocap_Est && mkdir -p build && cd build && cmake .. && make
+REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
+MOTIVE="${1:-128.173.27.71:3883}"
+BRIDGE="$REPO/Mocap_Est/build/multi_mocap_bridge"
+if [ ! -x "$BRIDGE" ]; then
+    echo "No $BRIDGE. Build it: cd $REPO/Mocap_Est && mkdir -p build && cd build && cmake .. && make"
+    exit 1
+fi
+echo "Motive at $MOTIVE -> UDP 127.0.0.1:15000, 120 Hz: G1_a (id 0), G1_b (id 1), payload (id 2)"
+exec "$BRIDGE" "$MOTIVE" 127.0.0.1 15000 120 G1_a G1_b payload

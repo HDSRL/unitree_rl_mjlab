@@ -1,6 +1,6 @@
 # Motion capture for the cooperative NMPC (g1_coop_nmpc).
-# OptiTrack (Motive, Z up) -> VRPN -> Mocap_Est's multi_mocap_bridge on this PC, started as
-#   ./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload
+# OptiTrack (Motive, Z up) -> VRPN -> Mocap_Est/build/multi_mocap_bridge on this PC, started by
+#   deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh   (= multi_mocap_bridge <motive>:3883 127.0.0.1 15000 120 G1_a G1_b payload)
 # The bridge numbers the rigid bodies in the order of its arguments: G1_a = 0, G1_b = 1, payload = 2.
 # In the simulator, simulate/build/sim_mocap sends the same packets (the sim scripts start it).
 udp_port: 15000

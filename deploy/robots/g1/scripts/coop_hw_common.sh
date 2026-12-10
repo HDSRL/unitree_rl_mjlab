@@ -15,7 +15,7 @@ done
 NCTRL=$(pgrep -x g1_ctrl | wc -l)
 [ "$NCTRL" -eq 2 ] || PROBLEMS="$PROBLEMS\n  - $NCTRL g1_ctrl running, need 2: run_g1_ctrl.sh a eth_g1a / run_g1_ctrl.sh b eth_g1b"
 # (Linux keeps 15 characters of a program name: multi_mocap_bridge -> multi_mocap_bri)
-pgrep -x multi_mocap_bri > /dev/null || PROBLEMS="$PROBLEMS\n  - no multi_mocap_bridge: ./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload"
+pgrep -x multi_mocap_bri > /dev/null || PROBLEMS="$PROBLEMS\n  - no mocap bridge: deploy/robots/g1/scripts/coop_hw_mocap_bridge.sh"
 if [ -n "$PROBLEMS" ]; then
     echo -e "Not ready:$PROBLEMS"
     exit 1
