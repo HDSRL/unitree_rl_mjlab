@@ -448,6 +448,88 @@ static void publish(int r, int phase, const double vel[3], const coopCommandIPC&
     ipc_coop_nmpc::writeCommand(r, cmd);
 }
 
+// Command monitor (safety layer after the NMPC): is this command safe to send? Checks what the
+// robots would receive: finite numbers, walking command inside the NMPC's own bounds and not
+// jumping from the last one sent (0.5 m/s, 0.6 rad/s per step), and each palm
+// target (heading frame) not jumping from the last command sent, inside a workspace box around the
+// carry pose, and not turned far from the nominal carry orientation. Returns "" if safe, else why.
+// fatal = a NaN/Inf (stop at once).
+static std::string commandProblem(const double u0[COOP_NU], const coopCommandIPC cand[2], const double uLast[2][3],
+                                  const coopCommandIPC last[2], const CoopScenario& scen, const CoopNMPCParams& P,
+                                  bool& fatal)
+{
+    char why[200];
+    fatal = false;
+    const char* uName[3] = {"vx", "vy", "wz"};
+    const double uStepMax[3] = {0.5, 0.5, 0.6};   // per NMPC step; normal runs <= 0.38, 0.27, 0.36
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < 3; i++) {
+            const double u = u0[15 * r + i];
+            if (!std::isfinite(u)) { fatal = true; return "walking command is not a number"; }
+            if (u < P.uB_lb[i] - 0.05 || u > P.uB_ub[i] + 0.05) {
+                std::snprintf(why, sizeof(why), "robot %c %s = %.2f outside [%.2f, %.2f]",
+                              'A' + r, uName[i], u, P.uB_lb[i], P.uB_ub[i]);
+                return why;
+            }
+            if (std::fabs(u - uLast[r][i]) > uStepMax[i]) {
+                std::snprintf(why, sizeof(why), "robot %c %s jumps %.2f -> %.2f in one step",
+                              'A' + r, uName[i], uLast[r][i], u);
+                return why;
+            }
+        }
+        for (int side = 0; side < 2; side++) {
+            const char* name = side == 0 ? "left" : "right";
+            const double* p = cand[r].hand_pos + 3 * side;
+            const double* q = cand[r].hand_quat + 4 * side;
+            for (int i = 0; i < 3; i++) if (!std::isfinite(p[i])) { fatal = true; return "palm target is not a number"; }
+            for (int i = 0; i < 4; i++) if (!std::isfinite(q[i])) { fatal = true; return "palm target is not a number"; }
+            const Eigen::Vector3d pos(p[0], p[1], p[2]);
+            const Eigen::Quaterniond rot = Eigen::Quaterniond(q[0], q[1], q[2], q[3]).normalized();
+            // a. jump from the last command sent
+            const double* lp = last[r].hand_pos + 3 * side;
+            const double* lq = last[r].hand_quat + 4 * side;
+            const double step = (pos - Eigen::Vector3d(lp[0], lp[1], lp[2])).norm();
+            const double stepDeg = rot.angularDistance(Eigen::Quaterniond(lq[0], lq[1], lq[2], lq[3]).normalized()) * 180 / M_PI;
+            if (step > scen.commandStepM() || stepDeg > scen.commandStepDeg()) {
+                std::snprintf(why, sizeof(why), "robot %c %s palm target jumps %.1f cm / %.0f deg in one step",
+                              'A' + r, name, 100 * step, stepDeg);
+                return why;
+            }
+            // b. workspace box (left palm; the right palm's y mirrored)
+            const double y = side == 0 ? pos.y() : -pos.y();
+            const double* lo = scen.commandBoxMin();
+            const double* hi = scen.commandBoxMax();
+            if (pos.x() < lo[0] || pos.x() > hi[0] || y < lo[1] || y > hi[1] || pos.z() < lo[2] || pos.z() > hi[2]) {
+                std::snprintf(why, sizeof(why), "robot %c %s palm target (%.2f, %.2f, %.2f) outside the workspace box",
+                              'A' + r, name, pos.x(), pos.y(), pos.z());
+                return why;
+            }
+            // c. orientation near the carry pose: the scenario's palm tilt, heading frame
+            const Eigen::Quaterniond nominal(palmTiltRot(side, scen.palmTilt(2 * r + side)));
+            const double offDeg = rot.angularDistance(nominal) * 180 / M_PI;
+            if (offDeg > scen.commandRotDeg()) {
+                std::snprintf(why, sizeof(why), "robot %c %s palm target turned %.0f deg from the carry pose",
+                              'A' + r, name, offDeg);
+                return why;
+            }
+        }
+    }
+    return "";
+}
+
+// Sim test faults (scenario test_faults): corrupt the NMPC's command before the command monitor.
+static void applyTestFaults(const CoopScenario& scen, double t, double Ts, double u0[COOP_NU], coopCommandIPC cand[2])
+{
+    for (const CoopScenario::Fault& f : scen.faults()) {
+        const int r = f.hand / 2, side = f.hand % 2;
+        double* pz = &cand[r].hand_pos[3 * side + 2];
+        if (f.kind == "jump" && t >= f.t && t < f.t + f.duration) *pz -= f.size;
+        if (f.kind == "drift" && t >= f.t) *pz -= f.size * (t - f.t);
+        if (f.kind == "velocity" && t >= f.t && t < f.t + f.duration) u0[15 * r] += f.size;
+        if (f.kind == "nan" && t >= f.t && t < f.t + Ts) cand[r].hand_pos[3 * side] = std::nan("");
+    }
+}
+
 // Measurement noise for sim tests (--noise-*): what the NMPC sees is the simulator's ground truth
 // plus noise, as on hardware (trackers, forward kinematics, a taped hand not where it should be).
 // The log's x columns are the noisy state the NMPC saw; the extras (palm_*, meas_*, box_*) stay
@@ -568,6 +650,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     coopCommandIPC handsOk[2] = {};
     bool handsOkSet = false;
     int graspViolations = 0;
+    int cmdViolations = 0;                 // command monitor: bad NMPC commands in a row
+    double uOk[2][3] = {};                 // last walking command sent by the NMPC (holds send 0, not stored)
+    bool cmdLost = false;                  // ... too many: stop at the next cycle
 
     auto setStage = [&](Stage s) {
         stage = s;
@@ -717,14 +802,14 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                                   (gPos > scen.graspMonitorPosM() || gRot > scen.graspMonitorRotDeg());
             graspViolations = violated ? graspViolations + 1 : 0;
             const bool graspLost = graspViolations >= scen.graspMonitorCycles();
-            if (!bothIn || t >= scen.tsim() || dropped || graspLost) {
+            if (!bothIn || t >= scen.tsim() || dropped || graspLost || cmdLost) {
                 if (!bothIn) std::cout << "[coop] a robot left CoopNMPC: stopping both" << std::endl;
                 if (graspLost)
                     std::printf("[coop] t = %.1f s: GRASP CONSTRAINTS VIOLATED (a palm %.1f cm / %.0f deg from its "
                                 "grasp, limit %.1f cm / %.0f deg): NMPC stopped, robots stand and hold the hands\n",
                                 t, 100 * gPos, gRot, 100 * scen.graspMonitorPosM(), scen.graspMonitorRotDeg());
                 if (dropped) std::printf("[coop] t = %.1f s: THE BOX FELL (%.2f m from the palms): stopping both\n", t, slip);
-                if (graspLost || dropped) {
+                if (graspLost || dropped || cmdLost) {
                     // Hold the last command sent while the grasp held, not the last one (which may
                     // already be chasing a falling box).
                     hands[0] = handsOk[0];
@@ -758,24 +843,51 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 const bool ok = nmpc.solve(x, ref, obs);
                 steps++;
                 if (ok) solved++;
-                else std::printf("[coop] t = %.1f s: NLP failed (%s): zero command\n", t, nmpc.lastStatus().c_str());
                 times.push_back(nmpc.lastSolveMs());
                 nmpc.firstInput(u0);
                 double x1[COOP_NX];
                 nmpc.predictedState(1, x1);
+                coopCommandIPC cand[2];        // the NMPC's command, checked before it is sent
                 for (int r = 0; r < 2; r++) {
-                    handCommand(x1, r, hands[r], scen, resting ? PALM_CONTACT : PALM_PLAIN);
-                    publish(r, COOP_PHASE_RUN, u0 + 15 * r, hands[r]);
-                    handsOk[r] = hands[r];     // grasp held this cycle: a safe command to fall back to
+                    cand[r] = hands[r];
+                    handCommand(x1, r, cand[r], scen, resting ? PALM_CONTACT : PALM_PLAIN);
                 }
-                // log: measured state, applied input, barriers, model grasp residual, reference
+                applyTestFaults(scen, t, P.Ts, u0, cand);   // sim tests only (scenario test_faults)
+
+                // Command monitor: a failed solve or an unsafe command is not sent; the robots hold
+                // (no walking, hands at the last command sent). Too many in a row: stop for good.
+                bool fatal = false;
+                std::string why = ok ? std::string() : "NLP failed (" + nmpc.lastStatus() + ")";
+                if (why.empty() && scen.commandMonitorOn()) why = commandProblem(u0, cand, uOk, handsOk, scen, P, fatal);
+                if (why.empty()) {
+                    cmdViolations = 0;
+                    for (int r = 0; r < 2; r++) {
+                        hands[r] = cand[r];
+                        publish(r, COOP_PHASE_RUN, u0 + 15 * r, hands[r]);
+                        handsOk[r] = hands[r]; // a safe command to fall back to
+                        for (int i = 0; i < 3; i++) uOk[r][i] = u0[15 * r + i];
+                    }
+                } else {
+                    cmdViolations++;
+                    for (int i = 0; i < COOP_NU; i++) u0[i] = 0.0;   // what is applied: nothing
+                    for (int r = 0; r < 2; r++) {
+                        hands[r] = handsOk[r];
+                        publish(r, COOP_PHASE_RUN, zero, hands[r]);
+                    }
+                    cmdLost = fatal || cmdViolations >= scen.commandCycles();
+                    std::printf("[coop] t = %.1f s: COMMAND NOT SENT: %s: robots hold (%d/%d)%s\n", t, why.c_str(),
+                                cmdViolations, scen.commandCycles(),
+                                cmdLost ? ": NMPC stopped, robots stand and hold the hands" : "");
+                }
+                // log: measured state, applied input, barriers, model grasp residual, reference.
+                // ok: 1 solved and sent, 0 failed (held), 3 solved but held by the command monitor
                 double xp[COOP_NX];
                 nmpc.model(x, u0, xp);
                 nmpc.barriers(x, obs, h.data());
                 scen.reference(t, ref0);
                 const std::vector<double> e = simExtras(world, x, hands, nmpc.params());
-                log.write(t, ok ? 1 : 0, nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0, h.data(),
-                          nmpc.graspResidualInf(xp), ref0, e.data());
+                log.write(t, !ok ? 0 : (why.empty() ? 1 : 3), nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0,
+                          h.data(), nmpc.graspResidualInf(xp), ref0, e.data());
                 if (now >= nextPrint) {
                     double hmin = 1e9;
                     for (double v : h) hmin = std::min(hmin, v);

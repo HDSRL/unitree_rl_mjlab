@@ -89,6 +89,36 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     }
     if (simGrasp_ != "rest" && simGrasp_ != "tape") estimate_ = "box";
     // Optional grasp_monitor: {enabled: true, pos_m: 0.05, rot_deg: 20, cycles: 2}
+    // Optional command_monitor: {enabled, step_m, step_deg, rot_deg, box_min: [x,y,z], box_max: [x,y,z], cycles}
+    if (const YAML::Node cm = root["command_monitor"]) {
+        if (cm["enabled"]) cmdMonOn_ = cm["enabled"].as<bool>();
+        if (cm["step_m"]) cmdStepM_ = cm["step_m"].as<double>();
+        if (cm["step_deg"]) cmdStepDeg_ = cm["step_deg"].as<double>();
+        if (cm["rot_deg"]) cmdRotDeg_ = cm["rot_deg"].as<double>();
+        if (cm["cycles"]) cmdCycles_ = cm["cycles"].as<int>();
+        for (const char* key : {"box_min", "box_max"}) {
+            if (!cm[key]) continue;
+            const std::vector<double> v = cm[key].as<std::vector<double>>();
+            if (v.size() != 3) {
+                std::cerr << "CoopScenario: command_monitor " << key << " needs 3 numbers" << std::endl;
+                exit(1);
+            }
+            double* out = std::string(key) == "box_min" ? cmdBoxMin_ : cmdBoxMax_;
+            for (int i = 0; i < 3; i++) out[i] = v[i];
+        }
+    }
+    // Optional test_faults (sim tests): [{t, kind, hand, size, duration}, ...]
+    if (const YAML::Node tf = root["test_faults"]) {
+        for (const YAML::Node& f : tf) {
+            Fault x{f["t"].as<double>(), f["kind"].as<std::string>(), f["hand"] ? f["hand"].as<int>() : 0,
+                    f["size"] ? f["size"].as<double>() : 0.0, f["duration"] ? f["duration"].as<double>() : 0.1};
+            if (x.kind != "jump" && x.kind != "drift" && x.kind != "velocity" && x.kind != "nan") {
+                std::cerr << "CoopScenario: test fault kind is jump, drift, velocity or nan" << std::endl;
+                exit(1);
+            }
+            faults_.push_back(x);
+        }
+    }
     if (const YAML::Node gm = root["grasp_monitor"]) {
         if (gm["enabled"]) graspMonOn_ = gm["enabled"].as<bool>();
         if (gm["pos_m"]) graspMonPosM_ = gm["pos_m"].as<double>();
@@ -106,6 +136,16 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                     100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
     else
         std::printf("  grasp monitor: OFF\n");
+    if (cmdMonOn_)
+        std::printf("  command monitor: palm step <= %.0f cm / %.0f deg, palm in x [%.2f %.2f] |y| [%.2f %.2f] "
+                    "z [%.2f %.2f] m, <= %.0f deg from the carry pose; %d bad in a row stop\n",
+                    100 * cmdStepM_, cmdStepDeg_, cmdBoxMin_[0], cmdBoxMax_[0], cmdBoxMin_[1], cmdBoxMax_[1],
+                    cmdBoxMin_[2], cmdBoxMax_[2], cmdRotDeg_, cmdCycles_);
+    else
+        std::printf("  command monitor: OFF\n");
+    for (const Fault& f : faults_)
+        std::printf("  TEST FAULT at t = %.1f s: %s, hand %d, size %.2f, %.1f s\n", f.t, f.kind.c_str(), f.hand,
+                    f.size, f.duration);
 }
 
 double CoopScenario::referenceDuration() const

@@ -45,6 +45,24 @@ private:
     double graspMonPosM_ = 0.05;
     double graspMonRotDeg_ = 20.0;
     int graspMonCycles_ = 2;           // consecutive NMPC cycles over the limit before stopping
+    // Command monitor (coordinator safety layer): an NMPC command outside these limits is not
+    // sent; the robots hold (no walking, hands at the last good command).
+    bool cmdMonOn_ = true;
+    double cmdStepM_ = 0.08;           // palm target change per NMPC step [m]
+    double cmdStepDeg_ = 15.0;         // ... and rotation [deg]
+    double cmdRotDeg_ = 35.0;          // palm target orientation from the nominal carry pose [deg]
+    double cmdBoxMin_[3] = {0.10, 0.03, 0.65};   // LEFT palm target, heading frame [m] (right: y mirrored)
+    double cmdBoxMax_[3] = {0.55, 0.40, 1.10};
+    int cmdCycles_ = 3;                // bad commands in a row before stopping for good
+public:
+    // Sim test only: corrupt the NMPC's command at time t of RUN, to test the command monitor.
+    //   jump     palm target of `hand` moved `size` m down, for `duration` s
+    //   drift    palm target of `hand` moves down at `size` m/s from t on (slow: no jump)
+    //   velocity robot of `hand` gets vx + `size` m/s for `duration` s
+    //   nan      a NaN in robot of `hand`'s command, for one step
+    struct Fault { double t; std::string kind; int hand; double size; double duration; };
+private:
+    std::vector<Fault> faults_;
 
 public:
     // yamlFile: path of the scenario. po0: payload start (from coop_nmpc_params.hpp).
@@ -65,6 +83,14 @@ public:
     double graspMonitorPosM() const { return graspMonPosM_; }
     double graspMonitorRotDeg() const { return graspMonRotDeg_; }
     int graspMonitorCycles() const { return graspMonCycles_; }
+    bool commandMonitorOn() const { return cmdMonOn_; }
+    double commandStepM() const { return cmdStepM_; }
+    double commandStepDeg() const { return cmdStepDeg_; }
+    double commandRotDeg() const { return cmdRotDeg_; }
+    const double* commandBoxMin() const { return cmdBoxMin_; }
+    const double* commandBoxMax() const { return cmdBoxMax_; }
+    int commandCycles() const { return cmdCycles_; }
+    const std::vector<Fault>& faults() const { return faults_; }
     // Payload pose for the NMPC once a resting box is released:
     //   palms  fitted to the four palms: the box follows the hands (cradle)
     //   box    measured on the box: the hands follow the box
