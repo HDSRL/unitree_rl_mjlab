@@ -1,0 +1,6 @@
+# Hardware stage 4, WALK: 1 m straight along the box (robot A forward, robot B backward) in 20 s,
+# peak ~0.1 m/s, no obstacles, then stand. Format: see advisor.yaml.
+tsim: 26
+waypoints:
+  - [1.0, 0.0, 0.85, 0, 20]
+obstacles: []

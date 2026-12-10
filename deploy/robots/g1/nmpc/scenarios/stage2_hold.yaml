@@ -1,0 +1,7 @@
+# Hardware stage 2, HOLD: the NMPC runs for real but the reference does not move: the box stays
+# where it was taped on (the scenario starts at the box). Shows that the closed loop holds still:
+# nothing drifts, shakes or pulls on the tape. Robots in gantries. Format: see advisor.yaml.
+tsim: 30
+waypoints:
+  - [0.0, 0.0, 0.85, 0, 10]   # stay (and settle to 0.85 m if taped a little off)
+obstacles: []

@@ -102,43 +102,67 @@ scenario). The coordinator and both `g1_ctrl` must come from the same build (IPC
 
 ## Run
 
-Unattended, on the screen: `simulate/scripts/coop_nmpc_sim_test.sh --scenario NAME`
-(`--headless` for a virtual screen; options after `--` go to the coordinator, e.g. measurement
-noise `-- --noise-palm 0.5 --noise-palm-bias 1`, or `-- --shadow`). The simulator scripts also start
-`sim_mocap`, the simulator as OptiTrack: the coordinator measures exactly as on hardware.
+Scripts, one per purpose (no options to remember):
 
-Coordinator options that change what the robots do:
-- `--shadow`: everything runs and is logged, but from RUN on both robots only hold (no walking,
-  hands at the zeroed grasp). It reports the first command's distance from the held palms
-  ("ok", or "LARGE: check frames and mocap offsets"): the frame check before anything moves.
-- `--hardware`: no simulator; real robots and OptiTrack (mocap offsets of `config/mocap.yaml`).
-  RB + X: hands to the carry pose. Place and tape the box. RB + A: zeroing (1 s), then the run.
-  Logs `hw_<scenario>_...`.
+| Script | What |
+|---|---|
+| `simulate/scripts/coop_sim.sh SCENARIO` | simulation, one full run on the screen (everything starts and stops by itself) |
+| `simulate/scripts/coop_sim_shadow.sh SCENARIO` | simulation, shadow: the robots only hold once the box is on; reports the first command |
+| `deploy/robots/g1/scripts/coop_hw_mocap_check.sh` | hardware, no robot: what the coordinator would measure from OptiTrack (calibration) |
+| `deploy/robots/g1/scripts/coop_hw_shadow.sh SCENARIO` | hardware, shadow: real robots and OptiTrack, the robots only hold |
+| `deploy/robots/g1/scripts/coop_hw_run.sh SCENARIO` | hardware, real run (asks for the safety checklist first) |
 
-On hardware (one PC; the two-robot network setup of the shared-stop test, doc/hardware_log.md
-2026-12-09). The coordinator and the mocap bridge run in the NORMAL namespace (plain terminals):
-the coordinator reaches the two g1_ctrl through shared memory, the bridge needs the lab network.
+The simulator scripts also start `sim_mocap`, the simulator as OptiTrack: the coordinator measures
+exactly as on hardware. (`coop_nmpc_sim_test.sh` underneath: `--headless`, and coordinator options
+after `--`, e.g. measurement noise `-- --noise-palm 0.5 --noise-palm-bias 1`.)
+
+Shadow: everything runs and is logged, but from RUN on both robots only hold (no walking, hands at
+the zeroed grasp). It reports how far the first command's palm targets are from the held palms
+("ok", or "LARGE: check frames and mocap offsets"): the frame and calibration check before
+anything moves.
+
+### Hardware
+
+One PC; the two-robot network setup of the shared-stop test (doc/hardware_log.md, 2026-12-09).
+The coordinator and the mocap bridge run in the NORMAL namespace (plain terminals).
 ```bash
 sudo deploy/robots/g1/scripts/two_g1_hw_netns.sh up <adapter_a> <adapter_b>   # one namespace per robot
 deploy/robots/g1/scripts/run_g1_ctrl.sh a eth_g1a                              # terminal 2
 deploy/robots/g1/scripts/run_g1_ctrl.sh b eth_g1b                              # terminal 3
 ./multi_mocap_bridge <motive_ip>:3883 127.0.0.1 15000 120 G1_a G1_b payload    # terminal 4
-cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --shadow --scenario advisor   # first: frames
-cd deploy/robots/g1/build && ./g1_coop_nmpc --hardware --scenario advisor            # then: the run
+deploy/robots/g1/scripts/coop_hw_shadow.sh stage2_hold                         # terminal 5
 ```
+Remotes: both FixStand -> Velocity (standing), RB + X (CoopNMPC: hands to the carry pose), place and
+tape the box, RB + A (zeroing 1 s, then the run). L2 + B on either remote stops both robots.
 
-With the gamepad:
-1. `simulate/scripts/run_two_g1_sim.sh -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop_NAME.xml`
-2. `deploy/robots/g1/scripts/run_g1_ctrl.sh a` and `... b` (two terminals)
-3. `cd deploy/robots/g1/build && ./g1_coop_nmpc --scenario NAME` (same NAME as the scene)
-4. Gamepad (one pad drives both robots): `LT + up` FixStand (lower the bands: key 8, three
-   times); `RT + A` Velocity (key 9: bands off); `RB + X` **CoopNMPC** (hands to the pre-grasp
-   poses under the box); `RB + A` **start** (palms up to the box, stand released, tape stuck,
-   1 s to settle, then the NMPC for `tsim`, then DONE: stand and hold); `RB + Y` back to Velocity.
-5. Plot: in MATLAB, `cd deploy/robots/g1/nmpc/matlab`, then
-   `plot_coop_nmpc_log('../../log/coop_nmpc/sim_<date>.csv', 'out_dir')`.
+### Calibration (config/mocap.yaml), with `coop_hw_mocap_check.sh`
 
-One run per start: restart the simulator and the coordinator for another run.
+- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_a`, `G1_b` (torso markers), `payload` (top-face
+  markers, asymmetric).
+- Create `G1_a` with robot A standing upright (FixStand) square to Motive's +x (a tape line on the
+  floor), the same for `G1_b`: the rigid body axes are then the robot's (yaw matters most: 5 deg
+  moves the palm targets ~3.5 cm). `torso_offset.pos`: the torso_link origin (on the waist yaw axis,
+  4.4 cm above the pelvis origin) in the rigid body frame; a few cm are fine (they mostly cancel,
+  and the grasp zeroing takes the rest).
+- Create `payload` with the box's long side along +x; pivot at the center of the top face: then
+  `payload_offset` is `[0, 0, -0.2225]` (0.0825 half height + 0.14 to the palm plane). Its x must
+  point from robot A to robot B when the robots stand at the box (the check prints it).
+- Good enough when the shadow run zeroes the grasp under ~2 cm and reports the first command "ok".
+
+### Stages (slow, simple, safe)
+
+Robots in gantries, one operator per remote on L2 + B. Shadow first for every new setup.
+
+| Stage | Scenario | Sim (walking robots, 2026-12-10) |
+|---|---|---|
+| 1. shadow | any, `coop_hw_shadow.sh` | first command 0.9 cm / 0.4 deg ok |
+| 2. hold | `stage2_hold`: NMPC live, reference still, 30 s | box stays (0.6 cm), arm shake 0.003 rad/s, tape 10 N |
+| 3. lift | `stage3_lift`: standing, box up 3 cm and down, twice | 0.3 cm at the end, tape 9 N |
+| 4. walk | `stage4_walk`: 1 m straight in 20 s | goal 1.0 cm, arm shake 0.021, tape 10 N |
+| 5. advisor slow | `stage5_advisor_slow`: the advisor's path at half speed, virtual obstacles | goal 1.4 cm, arm shake 0.031, tape 12.5 N |
+
+Then real foam obstacles (`lift`, `updown`). After each stage: hardware log entry, compared with the
+sim run of the same scenario.
 
 ## Interface: what the NMPC sends to the policy
 

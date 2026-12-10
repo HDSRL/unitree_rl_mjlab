@@ -1,0 +1,11 @@
+# Hardware stage 5, ADVISOR SLOW: the advisor's path and obstacles at half speed (48 s instead of
+# 24 s, peak ~0.16 m/s). On hardware the obstacles are VIRTUAL first (nothing in the room: the NMPC
+# avoids them anyway), real foam ones later. Format: see advisor.yaml.
+tsim: 54
+waypoints:
+  - [4.0, 0.0, 0.85, 45, 48]   # twice the advisor's 24 s
+obstacles:
+  - [1.50,  0.45, 0.85, 0.20]
+  - [3.00, -0.50, 0.85, 0.20]
+  - [2.20, -0.70, 0.85, 0.15]
+  - [0.80,  0.55, 0.85, 0.20]

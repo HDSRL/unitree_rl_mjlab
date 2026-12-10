@@ -1,0 +1,9 @@
+# Hardware stage 3, LIFT: standing, the box goes up 3 cm and back down, twice, slowly (only the
+# arms move). Shows the arms following the NMPC with the taped box. Format: see advisor.yaml.
+tsim: 34
+waypoints:
+  - [0.0, 0.0, 0.88, 0, 6]
+  - [0.0, 0.0, 0.85, 0, 6]
+  - [0.0, 0.0, 0.88, 0, 6]
+  - [0.0, 0.0, 0.85, 0, 6]
+obstacles: []
