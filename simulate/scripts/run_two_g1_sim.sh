@@ -37,7 +37,7 @@ cd "$BUILD_DIR"
                                                 # e.g. -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop.xml
 SIM_PID=$!                                      # $! = process id of the last background program
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
-# The simulator as motion capture for g1_coop_nmpc (Mocap_Est UDP packets: G1_a, G1_b, payload).
+# The simulator as motion capture for g1_coop_nmpc (Mocap_Est UDP packets: G1_A, G1_B, Payload).
 ./sim_mocap > "$LOG_DIR/sim_mocap.log" 2>&1 &
 
 # 2. One bridge per robot, each in its own network namespace, output to a log file.

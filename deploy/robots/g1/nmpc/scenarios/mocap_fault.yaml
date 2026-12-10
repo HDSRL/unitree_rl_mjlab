@@ -1,9 +1,9 @@
-# Test, mocap safety: advisor.yaml with motion capture faults (test_faults, body 0 G1_a, 1 G1_b,
-# 2 payload):
-#   t =  5 s: G1_a not seen for 0.15 s           -> lost after 0.05 s: hold, then resume
+# Test, mocap safety: advisor.yaml with motion capture faults (test_faults, body 0 G1_A, 1 G1_B,
+# 2 Payload):
+#   t =  5 s: G1_A not seen for 0.15 s           -> lost after 0.05 s: hold, then resume
 #   t = 10 s: payload reported 0.3 m off, 0.08 s -> poses rejected (never used); a hold only if an
 #                                                  NMPC cycle falls in the gap
-#   t = 15 s: G1_b reported 0.3 m off for 1 s    -> poses rejected, 0.3 s without: stop, robots hold
+#   t = 15 s: G1_B reported 0.3 m off for 1 s    -> poses rejected, 0.3 s without: stop, robots hold
 # Format: see advisor.yaml.
 tsim: 30
 waypoints:

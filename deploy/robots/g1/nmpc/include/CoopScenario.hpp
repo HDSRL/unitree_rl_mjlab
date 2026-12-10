@@ -63,7 +63,7 @@ public:
     //   drift    palm target of `hand` moves down at `size` m/s from t on (slow: no jump)
     //   velocity robot of `hand` gets vx + `size` m/s for `duration` s
     //   nan      a NaN in robot of `hand`'s command, for one step
-    //   mocap_freeze  mocap body `body` (0 G1_a, 1 G1_b, 2 payload) not seen for `duration` s
+    //   mocap_freeze  mocap body `body` (0 G1_A, 1 G1_B, 2 Payload) not seen for `duration` s
     //   mocap_jump    mocap body `body` reported `size` m off (x) for `duration` s
     struct Fault { double t; std::string kind; int hand; double size; double duration; int body; };
 private:

@@ -45,12 +45,12 @@ int main(int argc, char** argv)
     if (!mocap.open(cfg.port, cfg.limits)) return 1;
     std::signal(SIGINT, onSigint);
     const Eigen::Vector3d tp = cfg.torsoOffset.translation(), pp = cfg.payloadOffset.translation();
-    std::printf("Mocap check (%s), UDP port %d, bodies G1_a = %d, G1_b = %d, payload = %d (%s)\n",
+    std::printf("Mocap check (%s), UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n",
                 sim ? "simulator, no offsets" : "hardware offsets", cfg.port, cfg.id[0], cfg.id[1], cfg.id[2], MOCAP_CONFIG);
     std::printf("  torso_offset (%.3f %.3f %.3f) m, payload_offset (%.3f %.3f %.3f) m. Ctrl+C to stop.\n",
                 tp.x(), tp.y(), tp.z(), pp.x(), pp.y(), pp.z());
 
-    const char* names[3] = {"G1_a", "G1_b", "payload"};
+    const char* names[3] = {"G1_A", "G1_B", "Payload"};
     while (!g_stop) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
         const double now = ipc_coop_nmpc::coopNow();

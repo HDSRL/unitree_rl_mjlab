@@ -1,8 +1,8 @@
 // sim_mocap: the simulator as OptiTrack + Mocap_Est's multi_mocap_bridge. SIM ONLY.
 // Reads the simulator's ground truth (shared memory) and sends, at a fixed rate, one UDP packet per
 // rigid body to the coordinator, in the packet format of MultiBroadcast_node.cpp:
-//   id 0 = G1_a (robot A's torso_link), 1 = G1_b (robot B's torso_link), 2 = payload (box body)
-// exactly as on hardware:  ./multi_mocap_bridge <motive>:3883 127.0.0.1 15000 120 G1_a G1_b payload
+//   id 0 = G1_A (robot A's torso_link), 1 = G1_B (robot B's torso_link), 2 = Payload (box body)
+// exactly as on hardware:  ./multi_mocap_bridge <motive>:3883 127.0.0.1 15000 120 G1_A G1_B Payload
 // Like the real bridge, it sends the LAST packet again (same seq) when no new pose arrived, so a
 // receiver must judge freshness by seq, not by packets arriving.
 //
@@ -61,7 +61,7 @@ int main(int argc, char** argv)
     for (uint32_t i = 0; i < 3; i++) { pkt[i] = UdpPacket{}; pkt[i].id = i; }
     uint64_t lastWorldSeq = 0;
     bool havePose = false;
-    std::cout << "sim_mocap: G1_a, G1_b, payload -> 127.0.0.1:" << port << " at " << rate << " Hz" << std::endl;
+    std::cout << "sim_mocap: G1_A, G1_B, Payload -> 127.0.0.1:" << port << " at " << rate << " Hz" << std::endl;
 
     auto next = clock::now();
     while (g_running) {

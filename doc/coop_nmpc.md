@@ -42,7 +42,7 @@ nearest to the formation. Results with the walking sim robots (carry pose, 2026-
 | `tear` (test) | `advisor` with 10 N tape: tears mid-walk | grasp monitor stops the NMPC, robots hold |
 | `fault` (test) | `advisor` with corrupted NMPC commands | command monitor holds or stops |
 | `calib_rest` | robots standing, untaped box placed high: where it settles | box center 0.142 m above the palms |
-| `mocap_fault` (test) | `advisor` with OptiTrack faults: a body lost 0.15 s, payload 0.3 m off for 0.08 s, G1_b 0.3 m off for 1 s | hold and resume; rejected, never used; stop after 0.3 s |
+| `mocap_fault` (test) | `advisor` with OptiTrack faults: a body lost 0.15 s, payload 0.3 m off for 0.08 s, G1_B 0.3 m off for 1 s | hold and resume; rejected, never used; stop after 0.3 s |
 | `rotated` (test) | `advisor` placed at (1, 2), turned 90 deg (`sim_start`) | same as `advisor` seen from the box: final 1 cm apart |
 | `zero_check` (test) | box 8 cm higher on its stand than the carry pose expects | zeroing finds 7.8 cm: no start |
 
@@ -58,7 +58,7 @@ without robots: `./g1_coop_nmpc --ideal --scenario NAME`.
 
 ```
  OptiTrack -> multi_mocap_bridge (hardware)  |  sim_mocap (sim)  -> UDP 127.0.0.1:15000, 120 Hz
-                                                                     G1_a torso, G1_b torso, payload
+                                                                     G1_A torso, G1_B torso, Payload
  g1_coop_nmpc  (coordinator, one process, 10 Hz)
    CoopNMPC class: loads g1_coop_nmpc_nlp.so (IPOPT + MA57) and g1_coop_nmpc_funcs.so
    reads:  torso + payload poses <- UDP (MocapReceiver, config/mocap.yaml)
@@ -138,10 +138,10 @@ tape the box, RB + A (zeroing 1 s, then the run). L2 + B on either remote stops 
 
 ### Calibration (config/mocap.yaml), with `coop_hw_mocap_check.sh`
 
-- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_a`, `G1_b` (torso markers), `payload` (top-face
+- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_A`, `G1_B` (torso markers), `Payload` (top-face
   markers, asymmetric).
-- Create `G1_a` with robot A standing upright (FixStand) square to Motive's +x (a tape line on the
-  floor), the same for `G1_b`: the rigid body axes are then the robot's (yaw matters most: 5 deg
+- Create `G1_A` with robot A standing upright (FixStand) square to Motive's +x (a tape line on the
+  floor), the same for `G1_B`: the rigid body axes are then the robot's (yaw matters most: 5 deg
   moves the palm targets ~3.5 cm). `torso_offset.pos`: the torso_link origin (on the waist yaw axis,
   4.4 cm above the pelvis origin) in the rigid body frame; a few cm are fine (they mostly cancel,
   and the grasp zeroing takes the rest).
@@ -204,7 +204,7 @@ gantry for each robot.
 
 ## Not done yet (hardware)
 
-- Calibrate `config/mocap.yaml` on hardware: `torso_offset` (Motive pivot of G1_a / G1_b ->
+- Calibrate `config/mocap.yaml` on hardware: `torso_offset` (Motive pivot of G1_A / G1_B ->
   torso_link) and `payload_offset` (pivot -> the palm plane under the box center; -0.2225 m with
   the pivot at the center of the top face). Then `--hardware --shadow` must report "ok".
 - The forward-kinematics palm height assumes a flat floor and the lower foot on it: check it on

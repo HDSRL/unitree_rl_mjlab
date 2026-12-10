@@ -72,7 +72,7 @@ else
 fi
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
 sleep 2
-# The simulator as motion capture (Mocap_Est UDP packets: G1_a, G1_b, payload), as on hardware.
+# The simulator as motion capture (Mocap_Est UDP packets: G1_A, G1_B, Payload), as on hardware.
 ./sim_mocap > "$OUT/sim_mocap.log" 2>&1 &
 
 # 2. Per robot: a network namespace with the bridge and g1_ctrl inside (they talk DDS over lo).

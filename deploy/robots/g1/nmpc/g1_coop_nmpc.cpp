@@ -400,7 +400,7 @@ static void fkPalmsToWorld(const coopStatusIPC st[2], const simWorldIPC& w, FkPa
     }
 }
 
-// Mocap health for the log (simExtras): per body (G1_a, G1_b, payload) the age of the last accepted
+// Mocap health for the log (simExtras): per body (G1_A, G1_B, Payload) the age of the last accepted
 // pose [ms] and the number of rejected poses; and whether the measurement was used this cycle.
 struct MocapLog
 {
@@ -453,7 +453,7 @@ static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& w
 static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, const coopStatusIPC st[2],
                              double now, simWorldIPC& w, std::string& why)
 {
-    const char* names[3] = {"G1_a", "G1_b", "payload"};
+    const char* names[3] = {"G1_A", "G1_B", "Payload"};
     for (int i = 0; i < 3; i++) {
         if (!mc.body(cfg.id[i]).seen) {
             why = std::string("no mocap pose of ") + names[i] + " yet";
@@ -522,7 +522,7 @@ static std::vector<std::string> simExtraNames()
     for (const char* r : {"A", "B"})
         for (const char* a : {"dx", "dy", "dyaw"}) n.push_back(std::string("mc_") + r + "_" + a);
     for (const char* a : {"dx", "dy", "dz", "drot"}) n.push_back(std::string("mc_box_") + a);
-    for (const char* b : {"G1_a", "G1_b", "payload"}) {
+    for (const char* b : {"G1_A", "G1_B", "Payload"}) {
         n.push_back(std::string("mc_age_ms_") + b);
         n.push_back(std::string("mc_rejected_") + b);
     }
@@ -818,7 +818,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     const MocapConfig mcfg = loadMocapConfig(MOCAP_CONFIG, hardware);
     MocapReceiver mocap;
     if (!mocap.open(mcfg.port, mcfg.limits)) return 1;
-    std::printf("Mocap: UDP port %d, bodies G1_a = %d, G1_b = %d, payload = %d (%s)\n", mcfg.port, mcfg.id[0],
+    std::printf("Mocap: UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     std::signal(SIGINT, onSigint);
     if (hardware)
