@@ -14,6 +14,10 @@
 //   X: 66 x (N+1) -> X[66 * k + i],  U: 36 x N -> U[36 * k + i],  REF: 18 x (N+1).
 // Obstacles reach the solver as COOP_NOBS_SLOTS slots of (x, y, z, radius, active): see
 // CoopScenario::updateSlots().
+// The grasp points r_h (params().r: where each palm holds the box, payload frame) reach the solver
+// as parameters too: nominal (coop_nmpc_params.hpp) until setGraspPoints() changes them, e.g. to the
+// grasp measured once the box is on the hands. Every solve, model() and graspResidualInf() and
+// projectToGrasp() use the current ones.
 
 #include <casadi/casadi.hpp>
 #include <string>
@@ -27,9 +31,9 @@ private:
     CoopNMPCParams params_;
 
     casadi::Function solver_;   // IPOPT, built from g1_coop_nmpc_nlp.so
-    casadi::Function fd_;       // model:   (x, u) -> x_next
+    casadi::Function fd_;       // model:   (x, u, grasp points) -> x_next
     casadi::Function hf_;       // barriers: x -> h (nh)
-    casadi::Function gres_;     // grasp residual: x -> 24
+    casadi::Function gres_;     // grasp residual: (x, grasp points) -> 24
     casadi::Function cmd_;      // pelvis-frame hand commands: (x, u) -> 24
 
     std::vector<double> lbg_, ubg_;   // constraint bounds of the NLP
@@ -55,6 +59,10 @@ public:
 
     // Forget the warm start: the next solve starts like the first step of the MATLAB loop.
     void reset();
+
+    // The grasp points r_h [m], payload frame, hand h = 0..3 (1L, 1R, 2L, 2R). Takes effect at the next
+    // solve. Call reset() too if a solution with the old ones is still in the warm start.
+    void setGraspPoints(const double r[4][3]);
 
     // One NMPC solve from the measured state x (already on the grasp manifold) with the
     // payload reference at the N+1 nodes (18 x (N+1)) and the obstacle slots (5 per slot).

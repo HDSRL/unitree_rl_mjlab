@@ -84,12 +84,13 @@ CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const 
     solver_ = casadi::nlpsol("solver", "ipopt", nlpLib, opts);
 
     const int N = params_.N;
-    const int nP = COOP_NX + COOP_NU + COOP_NREF * (N + 1) + COOP_NOBS_PAR * COOP_NOBS_SLOTS;
+    const int nP = COOP_NX + COOP_NU + COOP_NREF * (N + 1) + COOP_NOBS_PAR * COOP_NOBS_SLOTS + 12;   // + grasp points
     if (static_cast<int>(solver_.nnz_in("x0")) != COOP_NX * (N + 1) + COOP_NU * N ||
         static_cast<int>(solver_.nnz_in("lam_g0")) != static_cast<int>(lbg_.size()) ||
         static_cast<int>(solver_.nnz_in("p")) != nP) {
         std::cerr << "CoopNMPC: the .so files do not match coop_nmpc_params.hpp (N = " << N
-                  << ", obstacle slots = " << COOP_NOBS_SLOTS << "); run ./g1_coop_nmpc_formulation again" << std::endl;
+                  << ", obstacle slots = " << COOP_NOBS_SLOTS << ", grasp points as parameters); run "
+                  << "./g1_coop_nmpc_formulation again" << std::endl;
         exit(1);
     }
     std::cout << "CoopNMPC: " << solver_.nnz_in("x0") << " variables, " << lbg_.size()
@@ -99,6 +100,12 @@ CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const 
     uSol_.assign(COOP_NU * N, 0.0);
     lamG_.assign(lbg_.size(), 0.0);
     reset();
+}
+
+void CoopNMPC::setGraspPoints(const double r[4][3])
+{
+    for (int h = 0; h < 4; h++)
+        for (int i = 0; i < 3; i++) params_.r[h][i] = r[h][i];
 }
 
 void CoopNMPC::reset()
@@ -144,10 +151,12 @@ bool CoopNMPC::solve(const double x[COOP_NX], const std::vector<double>& ref, co
 
     std::vector<double> z0 = xGuess;
     z0.insert(z0.end(), uGuess.begin(), uGuess.end());
-    std::vector<double> p(x, x + COOP_NX);                 // p = [x0; uprev; vec(REF); obstacle slots]
+    std::vector<double> p(x, x + COOP_NX);                 // p = [x0; uprev; vec(REF); obstacle slots; grasp points]
     p.insert(p.end(), uPrev_, uPrev_ + COOP_NU);
     p.insert(p.end(), ref.begin(), ref.end());
     p.insert(p.end(), obs.begin(), obs.end());
+    const double* gr = &params_.r[0][0];                    // r[4][3] is 12 doubles in a row: r_1, r_2, r_3, r_4
+    p.insert(p.end(), gr, gr + 12);
 
     casadi::DMDict arg;
     arg["x0"] = z0;
@@ -196,7 +205,7 @@ void CoopNMPC::predictedState(int k, double xk[COOP_NX]) const
 void CoopNMPC::model(const double x[COOP_NX], const double u[COOP_NU], double xNext[COOP_NX]) const
 {
     // Raw-pointer call: no DM copies. One pointer per input, one per output.
-    fd_(std::vector<const double*>{x, u}, std::vector<double*>{xNext});
+    fd_(std::vector<const double*>{x, u, &params_.r[0][0]}, std::vector<double*>{xNext});
 }
 
 void CoopNMPC::barriers(const double x[COOP_NX], const std::vector<double>& obs, double* h) const
@@ -207,7 +216,7 @@ void CoopNMPC::barriers(const double x[COOP_NX], const std::vector<double>& obs,
 double CoopNMPC::graspResidualInf(const double x[COOP_NX]) const
 {
     double r[24];
-    gres_(std::vector<const double*>{x}, std::vector<double*>{r});
+    gres_(std::vector<const double*>{x, &params_.r[0][0]}, std::vector<double*>{r});
     double m = 0.0;
     for (int i = 0; i < 24; i++) m = std::max(m, std::fabs(r[i]));
     return m;
