@@ -14,16 +14,27 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 #            same way relative to the robots.
 #   payload_offset: the NMPC payload frame = the palm plane under the box center, 0.14 m below the
 #            box center (CARRY_BOX_DZ), x from robot A to robot B, relative to the Payload rigid body.
-# Calibration (no tape measure): both robots standing in Velocity, carry pose, box on the palms,
-# still for ~20 s while the mocap logger records; the calibration script matches the palms from
-# the robots' forward kinematics with the box's grasp points (doc/coop_nmpc.md, Calibration).
-# Calibrated 2026-12-10 (coop_hw_mocap_calibrate.py, still window 15:08:35-15:10:35 of
-# log/mocap/mocap_2026-12-10_15-08-27.csv; data and notes in calibration/mocap_2026-12-10/): palms on
-# their grasp points within 0.7 cm (A) / 0.3 cm (B), pelvis height mocap vs feet +0.8 / +0.2 cm.
+# Calibration: scripts/coop_hw_calibrate.py, from loose markers on the floor (no box on the hands,
+# no assumed grasp): robots standing in Velocity with markers at the toe and heel of both feet
+# (leg FK + IMU tilt), the box on the floor with markers at its corners and its center marker.
+# Results with all checks: calibration/mocap_<date>/calib_<time>.yaml.
 # Recalibrate after moving markers or editing rigid bodies.
-torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
-torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
-payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
+# 2026-12-11:
+#   torso_offset_a: feet typed from the Motive GUI (calibration/mocap_2026-12-11/marks.yaml; data
+#     log/mocap/mocap_2026-12-11_14-22-33.csv, log/deployment/velocity_2026-12-11_14-25-08_a.csv).
+#     The feet disagree by 0.9 cm / 3.0 deg in heading (left -77.8, right -80.8): heading to be
+#     confirmed (straight walk, or a redo with the script).
+#   torso_offset_b: calib_15-04-13.yaml, feet agree within 0.7 cm / 1.8 deg.
+#   payload_offset: calib_15-19-44.yaml, center from the box's center marker (0.5 cm from the
+#     corners' center), heading from the corners; robot A's end at +y (to be checked against the
+#     A / B labels on the box). The Payload pivot is Motive's marker centroid, 2.9 cm above the top.
+# Before (box on the palms, assumed grasp points, 2026-12-10, calibration/mocap_2026-12-10/):
+# torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
+# torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
+# payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
+torso_offset_a: {pos: [-0.0104, 0.0048, -0.2730], rpy_deg: [0.12, 1.84, -79.25]}
+torso_offset_b: {pos: [0.0153, 0.0084, -0.2898], rpy_deg: [-0.23, 3.36, 93.67]}
+payload_offset: {pos: [0.0002, -0.0009, -0.2520], rpy_deg: [-0.14, -0.09, -86.61]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped

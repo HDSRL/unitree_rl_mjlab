@@ -1,0 +1,12 @@
+# Settings of scripts/coop_hw_calibrate.py (mocap offsets from floor markers). Change the marker
+# offset when using other markers.
+# Where a floor marker's CENTER sits relative to the point it marks (base included):
+#   edge = sideways out from the foot edge it touches, height = above the floor.
+marker_offset_mm: {edge: 13.0, height: 20.0}
+# The 4 foot markers are searched within this horizontal distance of the robot's torso markers.
+# Anything else on the floor (the other robot's feet, reflections, stray markers) must be farther.
+search_radius_m: 0.45
+# The box's 4 corner markers are searched within this distance of the Payload rigid body.
+payload_search_radius_m: 0.60
+# How long coop_hw_calibrate.py records [s].
+record_seconds: 20

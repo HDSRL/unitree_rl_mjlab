@@ -1,0 +1,40 @@
+what: 'Cube: offset of its geometric frame relative to the Motive rigid body ''Cube'' (Dohyeon''s project; not used by the
+  G1 coop NMPC). cube frame = rigid body pose o cube_offset.'
+frame: 'origin at the cube''s geometric center; x along the 70 mm edge (sign: the one closer to the rigid body''s own x axis),
+  y along the 80 mm edge, z up (cube standing upright)'
+cube_size_m: [0.07, 0.08, 0.16]
+orientation: 'Place the cube with its +x face toward the robot: the face between the corner markers 213694 and
+  213696 at calibration (both at x = +0.044 in the cube frame). The +x face is the 80 mm wide face. Mark it with tape:
+  the corner markers are loose and get removed. Turned 180 deg, x and y flip (only 0 / 180 deg are equivalent;
+  90 deg swaps the 70 / 80 mm sides).'
+rpy_convention: roll, pitch, yaw in deg, applied Z-Y-X (yaw first)
+cube_offset:
+  pos: [-0.0675, 0.0832, 0.0008]
+  rpy_deg: [91.29, 1.87, 38.68]
+calibrated: '2026-12-11 15:44:38'
+method: '4 loose markers on the supporting surface touching the cube''s bottom corners (center 13 mm out from the edges, 20
+  mm up): center x,y and edge direction from them, height = surface + half the cube'
+checks: {x_side_cm: 8.58, y_side_cm: 9.54, diagonals_differ_mm: 2.3, corner_heights_mm: 0.9, rigid_body: '2391 frames, spread
+    0.0 mm / 0.03 deg', rigid_body_tilt_deg: 91.29}
+recording: /tmp/claude-1000/s/431175433146/scratchpad/cube/log/mocap/natnet_2026-12-11_15-44-38.csv
+
+# ---------------------------------------------------------------------------------------------
+# Robot A (Motive rigid body 'G1_A'): copied from config/mocap.yaml (torso_offset_a), 2026-12-11.
+# ---------------------------------------------------------------------------------------------
+robot_a:
+  what: 'Offset of robot A''s torso_link frame (the URDF/MuJoCo torso_link origin) relative to the Motive rigid body
+    ''G1_A'' (markers on the torso). torso_link pose = rigid body pose o torso_offset_a. The pelvis then follows from the
+    waist joint by forward kinematics: pelvis = torso_link o (torso_link in pelvis)^-1.'
+  rpy_convention: roll, pitch, yaw in deg, applied Z-Y-X (yaw first)
+  torso_offset_a:
+    pos: [-0.0104, 0.0048, -0.2730]
+    rpy_deg: [0.12, 1.84, -79.25]
+  calibrated: '2026-12-11 14:25'
+  method: 'Robot standing still in Velocity; 4 loose floor markers at the toe and heel of both feet (center 13 mm out from
+    the edges, 20 mm up), read in the Motive GUI (calibration/mocap_2026-12-11/marks.yaml). Each foot: heading and position
+    from its 2 markers, tilt from the pelvis IMU, leg forward kinematics (g1_27dof.xml) -> torso_link. Average of both feet.'
+  checks: {feet_apart_cm: 0.9, feet_apart_heading_deg: 3.0, left_foot_offset_yaw_deg: -77.75, right_foot_offset_yaw_deg: -80.75,
+    model_check_marker_rms_cm: 0.6, torso_link_above_floor_m: 0.829}
+  accuracy: 'position about +-1 cm, roll/pitch about +-0.5 deg, heading about +-3 deg (the two feet disagree by 3 deg).
+    Valid until the G1_A markers are moved or the rigid body is edited in Motive.'
+  data: [log/mocap/mocap_2026-12-11_14-22-33.csv, log/deployment/velocity_2026-12-11_14-25-08_a.csv]

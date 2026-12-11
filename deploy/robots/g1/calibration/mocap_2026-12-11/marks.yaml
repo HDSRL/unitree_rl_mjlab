@@ -1,0 +1,12 @@
+# Floor markers read in the Motive GUI on 2026-12-11 (first, manual version of the foot calibration;
+# now scripts/coop_hw_calibrate.py finds them itself). Data:
+#   log/mocap/mocap_2026-12-11_14-22-33.csv, log/deployment/velocity_2026-12-11_14-25-08_a.csv
+# Robot A read in FixStand (~14:23); the user confirmed the feet had not moved in Velocity.
+units: m
+marker_offset_mm: {edge: 13.0, height: 20.0}   # measured by the user: center 1.3 cm out from the edge, 2 cm up
+g1_a:
+  body_in_gui: [0.2455, 0.4567, 1.1043]   # NOT read in the GUI: the streamed median (the floor markers' axes matched it)
+  left_toe:    [0.37187, 0.332975, 0.02307]  # given as 0.2307: taken as a typo (the other three are ~0.022)
+  left_heel:   [0.368951, 0.562137, 0.022378]
+  right_toe:   [0.123697, 0.350744, 0.022825]
+  right_heel:  [0.126027, 0.583935, 0.020448]

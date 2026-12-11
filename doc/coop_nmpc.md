@@ -151,8 +151,31 @@ so a strapped box is never pulled; coming from FixStand the hands start at the d
 
 ### Calibration (config/mocap.yaml)
 
-- Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_A`, `G1_B` (torso markers; G1_A on robot a),
-  `Payload` (markers on the box; pivot at the center of the top face). The rigid bodies may be
+Current method (2026-12-11): `deploy/robots/g1/scripts/coop_hw_calibrate.py`, from loose markers on
+the floor, no box on the hands, no assumed grasp, nothing typed in.
+- Motive: rigid bodies `G1_A`, `G1_B` (torso markers; G1_A on robot a), `Payload` (box markers, a
+  center marker among them); Data Streaming pane: "Unlabeled Markers" and "Asset Markers" on (the
+  script reads Motive's NatNet stream; its rigid-body poses equal the VRPN bridge's: 0.05 mm, 0.02 deg).
+- Robot: standing still in Velocity (sticks at zero, g1_ctrl logging), 4 floor markers touching the
+  middle of the toe and heel edges of both feet. Each foot separately: heading and position from its
+  2 markers, tilt from the pelvis IMU, leg FK -> torso_link; the feet must agree (2 cm / 2 deg).
+- Box: lying flat, 4 floor markers at its bottom corners (heading), center from its center marker,
+  height = floor + half the box. Its "A" end (robot A's) is chosen from the Payload rigid body's frame
+  and printed: label the box ends and always put A toward robot A (turned 180 deg, the zeroing refuses).
+- Run `coop_hw_calibrate.py` (records 20 s, calibrates whatever it finds) or
+  `coop_hw_calibrate.py NATNET_CSV` (again from a recording). It never edits config/mocap.yaml: it
+  prints the lines that passed every check and saves all checks in
+  `deploy/robots/g1/calibration/mocap_<date>/calib_<time>.yaml`. Marker offsets (center 13 mm out
+  from the edge, 20 mm up), search radii, recording length: `calibration/floor_markers.yaml`.
+- 2026-12-11 results, data and accuracy: `deploy/robots/g1/calibration/mocap_2026-12-11/`
+  (README). Recalibrate after moving markers or editing a rigid body in Motive.
+- `deploy/robots/g1/scripts/coop_hw_live_view.py`: live top view of each robot's base (pelvis) and
+  torso and the payload frame, as the coordinator computes them (waist taken as 0); listens to
+  NatNet, so it runs alongside the bridge and the coordinator.
+
+Older methods (kept for reference):
+- Box on the palms: Motive: Z up, VRPN at 120 Hz, rigid bodies `G1_A`, `G1_B`,
+  `Payload` (pivot at the center of the top face). The rigid bodies may be
   oriented any way: the calibration finds each one's offset.
 - Record a still window: both robots standing in Velocity, d-pad up (carry pose), box on the
   palms, nobody touching, ~20 s or more, while `deploy/robots/g1/scripts/coop_hw_mocap_record.py`
@@ -237,9 +260,8 @@ gantry for each robot.
 
 ## Not done yet (hardware)
 
-- Calibrate `config/mocap.yaml` on hardware: `torso_offset` (Motive pivot of G1_A / G1_B ->
-  torso_link) and `payload_offset` (pivot -> the palm plane under the box center; -0.2225 m with
-  the pivot at the center of the top face). Then `--hardware --shadow` must report "ok".
+- Calibrated 2026-12-11 (above); robot A's heading is the least certain part (+-3 deg): confirm it
+  (straight walk, or redo with the script) before walking. Then `--hardware --shadow` must report "ok".
 - The forward-kinematics palm height assumes a flat floor and the lower foot on it: check it on
   hardware against mocap hand markers (without the box).
 - `run_hand_speed` (config.yaml) is still the training value 0.5 m/s; 0.15 suggested (hardware
