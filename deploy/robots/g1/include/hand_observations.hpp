@@ -43,6 +43,10 @@ struct LastHandTarget
     std::vector<float> goal, goalQuat, target, targetQuat;
     std::chrono::steady_clock::time_point stamp;
     bool valid = false;
+    // After a "hands kept" switch the hand buttons (Y, d-pad) are ignored until all of them have been
+    // released once: the switch combo itself may contain one (RB + Y leaves CoopNMPC, and Y alone means
+    // "hands to default"), which would pull the hands off a strapped box the moment Velocity starts.
+    bool buttonsLocked = false;
 };
 inline LastHandTarget& lastHandTarget()
 {
@@ -82,6 +86,7 @@ REGISTER_OBSERVATION(hand_pose_command)
             env->hand_target_quat = last.targetQuat;
             env->hand_goal = last.goal;
             env->hand_goal_quat = last.goalQuat;
+            lastHandTarget().buttonsLocked = true;   // until the switch combo's buttons are released
             std::cout << "hand_pose_command: hands kept from the previous state" << std::endl;
         } else {
             env->hand_target = params["default"].as<std::vector<float>>();
@@ -104,8 +109,16 @@ REGISTER_OBSERVATION(hand_pose_command)
     //    CoopNMPC (env->external_cmd): the coordinator sets the goal, buttons are ignored.
     //    An empty external goal means "no command": keep the current goal.
     auto & joy = *env->robot->data.joystick;
+    // Hand buttons still held from the switch into this state do not count (see LastHandTarget).
+    LastHandTarget& lock = lastHandTarget();
+    const bool handButton = joy.up.pressed || joy.down.pressed || joy.left.pressed || joy.right.pressed || joy.Y.pressed;
+    if (lock.buttonsLocked && !handButton) {
+        lock.buttonsLocked = false;
+        if (!env->external_cmd) std::cout << "hand_pose_command: hand buttons (Y, d-pad) active again" << std::endl;
+    }
+    const bool buttonsOn = !env->external_cmd && !lock.buttonsLocked;
     std::string preset = "";
-    if (!env->external_cmd) {
+    if (buttonsOn) {
         if (joy.up.pressed)    preset = "up";
         if (joy.down.pressed)  preset = "down";
         if (joy.left.pressed)  preset = "left";
@@ -115,7 +128,7 @@ REGISTER_OBSERVATION(hand_pose_command)
         env->hand_goal = params["presets"][preset]["pos"].as<std::vector<float>>();
         env->hand_goal_quat = params["presets"][preset]["quat"].as<std::vector<float>>();
     }
-    if (!env->external_cmd && joy.Y.pressed) {  // Y: back to the default palms
+    if (buttonsOn && joy.Y.pressed) {  // Y: back to the default palms
         env->hand_goal = params["default"].as<std::vector<float>>();
         env->hand_goal_quat = params["default_quat"].as<std::vector<float>>();
     }
