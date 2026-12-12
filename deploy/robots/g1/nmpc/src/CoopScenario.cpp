@@ -89,12 +89,17 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     perHand("squeeze_m", 1.0, 0.0, squeeze_);
     pregrasp_ = root["pregrasp_m"] ? root["pregrasp_m"].as<double>() : 0.04;
     if (root["sim_box"] && root["sim_box"]["half"]) simBoxHalf_ = root["sim_box"]["half"].as<std::vector<double>>();
+    graspZero_ = root["grasp_zero"] ? root["grasp_zero"].as<std::string>() : "fk";
+    if (graspZero_ != "fk" && graspZero_ != "command") {
+        std::cerr << "CoopScenario: grasp_zero is fk or command" << std::endl;
+        exit(1);
+    }
     estimate_ = root["payload_estimate"] ? root["payload_estimate"].as<std::string>() : "box";
     if (estimate_ != "palms" && estimate_ != "box" && estimate_ != "hybrid") {
         std::cerr << "CoopScenario: payload_estimate is palms, box or hybrid" << std::endl;
         exit(1);
     }
-    // Optional grasp_monitor: {enabled: true, pos_m: 0.05, rot_deg: 20, cycles: 2}
+    // Optional grasp_monitor: {enabled: true, pos_m: 0.05, rot_deg: 20, cycles: 2, start_pos_m, start_rot_deg}
     // Optional command_monitor: {enabled, step_m, step_deg, rot_deg, box_min: [x,y,z], box_max: [x,y,z], cycles}
     if (const YAML::Node cm = root["command_monitor"]) {
         if (cm["enabled"]) cmdMonOn_ = cm["enabled"].as<bool>();
@@ -133,6 +138,9 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         if (gm["pos_m"]) graspMonPosM_ = gm["pos_m"].as<double>();
         if (gm["rot_deg"]) graspMonRotDeg_ = gm["rot_deg"].as<double>();
         if (gm["cycles"]) graspMonCycles_ = gm["cycles"].as<int>();
+        if (gm["start_pos_m"]) graspStartPosM_ = gm["start_pos_m"].as<double>();
+        if (gm["start_rot_deg"]) graspStartRotDeg_ = gm["start_rot_deg"].as<double>();
+        if (gm["start_z_m"]) graspStartZM_ = gm["start_z_m"].as<double>();
     }
     resetSlots();
     std::printf("Scenario %s: %zu waypoints, %zu obstacles, reference %.0f s, run %.0f s, box %s\n"
@@ -145,6 +153,12 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                     100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
     else
         std::printf("  grasp monitor: OFF\n");
+    if (graspZero_ == "fk")
+        std::printf("  grasp zeroing: measured (FK + mocap); no start if a palm is > %.1f cm (%.1f cm vertically) or "
+                    "%.0f deg from its nominal grasp\n", 100 * graspStartPosM(), 100 * graspStartZM_, graspStartRotDeg());
+    else
+        std::printf("  grasp zeroing: commanded palms (old); no start if a palm is > %.1f cm or %.0f deg from its "
+                    "nominal grasp\n", 100 * graspStartPosM(), graspStartRotDeg());
     if (cmdMonOn_)
         std::printf("  command monitor: palm step <= %.0f cm / %.0f deg, palm in x [%.2f %.2f] |y| [%.2f %.2f] "
                     "z [%.2f %.2f] m, <= %.0f deg from the carry pose; %d bad in a row stop\n",

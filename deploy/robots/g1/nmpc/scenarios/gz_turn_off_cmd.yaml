@@ -1,0 +1,9 @@
+# TEST (grasp zeroing, 2026-12-11): same, the old zeroing: for comparison
+tsim: 26
+waypoints:
+  - [0.0, 0.0, 0.85, 20, 12]   # turn the box 20 deg in place (the robots step around it)
+  - [0.0, 0.0, 0.85, 20, 8]
+obstacles: []
+sim_box_offset: [0.02, 0.015, 0.005, 3.0]   # box 2 cm toward B, 1.5 cm left, 0.5 cm up, 3 deg turned on the hands
+grasp_zero: command
+grasp_monitor: {start_pos_m: 0.08}   # same start limit as the new zeroing, for the comparison

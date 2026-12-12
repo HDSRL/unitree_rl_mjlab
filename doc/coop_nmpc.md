@@ -44,7 +44,8 @@ nearest to the formation. Results with the walking sim robots (carry pose, 2026-
 | `calib_rest` | robots standing, untaped box placed high: where it settles | box center 0.142 m above the palms |
 | `mocap_fault` (test) | `advisor` with OptiTrack faults: a body lost 0.15 s, payload 0.3 m off for 0.08 s, G1_B 0.3 m off for 1 s | hold and resume; rejected, never used; stop after 0.3 s |
 | `rotated` (test) | `advisor` placed at (1, 2), turned 90 deg (`sim_start`) | same as `advisor` seen from the box: final 1 cm apart |
-| `zero_check` (test) | box 8 cm higher on its stand than the carry pose expects | zeroing finds 7.8 cm: no start |
+| `zero_check` (test) | box 8 cm higher on its stand than the carry pose expects | zeroing finds 7.7 cm vertically: no start |
+| `gz_*` (tests) | grasp zeroing: `_cmd` the old way (commanded palms), `_off` the box placed 2 / 1.5 / 0.5 cm, 3 deg off on the hands (`sim_box_offset`), `gz_turn_off(_cmd)` a 20 deg turn | 2026-12-11: measured grasp within 0.07 cm of the sim truth; see Safety behaviour |
 
 Waypoints and obstacles are in the **scenario frame**: x, y and yaw relative to the box when the run
 starts (x from robot A to robot B), heights above the floor. The coordinator places the scenario
@@ -241,9 +242,18 @@ command); a short glitch resumes, a lasting one stops for good (DONE).
   gap, capped at 0.1 s) is rejected, so a body is never re-placed where it cannot have walked.
   Every cycle all three bodies fresh and plausible (heights, tilt < 30 deg, robots 0.75-1.6 m
   apart), else hold; 3 cycles (0.3 s): stop. The start waits for a good measurement (`mocap_fault`).
-- **Grasp zeroing**: while the box settles (sim) or after taping (hardware), each hand's offset from
-  its nominal grasp on the measured box is averaged over 1 s and added to every palm target from
-  then on (no pull on the tape at the start). Beyond 5 cm / 20 deg: no start (`zero_check`).
+- **Grasp zeroing** (`grasp_zero: fk`, default since 2026-12-11): while the box settles (sim) or after
+  taping (hardware), averaged over 1 s: where each palm really is on the box (forward kinematics of the
+  actual joints, placed on the mocap base, in the mocap payload frame) and the policy's tracking error
+  (FK palm - commanded palm). The NMPC then holds the box at the measured grasp (the hands start on it;
+  its model carries the lever arm p_h - p_o, so the solver needs no regeneration), and every hand
+  command takes the tracking error off: the first command equals the one already sent. No start if a
+  palm is > 8 cm (3 cm vertically) or 20 deg from its nominal grasp: only gross mistakes (box not on
+  the hands, wrong calibration, box turned 180 deg; `zero_check`). Sim, 2026-12-11 (`stage*`, `gz_*`):
+  measured grasp within 0.07 cm of the truth; at the start the bases move < 1.3 cm and the hand
+  commands < 0.4 cm (old zeroing: 4-8 cm and 3-5 cm), tape peaks 1 N in hold and lift (old 7-9 N);
+  tracking as before or better. `grasp_zero: command` is the old way (commanded palms vs nominal,
+  offset added to the palm targets, start limit 5 cm).
 - **Grasp monitor**: the measured palms vs where the rigid grasp puts them for the measured box
   (needs mocap on the box). Over 5 cm / 20 deg: hold; 2 cycles in a row: stop. Catches a box
   sliding off or a tape tear (`drop`, `tear`).

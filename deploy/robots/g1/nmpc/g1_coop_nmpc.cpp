@@ -275,6 +275,19 @@ struct GraspZero
 };
 static GraspZero g_zero;
 
+// grasp_zero: fk. The policy does not put a palm exactly where it is commanded: it settles a little
+// off (b), steadily. The NMPC works with where the palms really are (forward kinematics), so every
+// hand command takes that error off: command = target - b (position, heading frame) and
+// R_command = R_target E^T with E = R_command0^T R_palm0 (both measured at the zeroing). At the
+// start this gives back exactly the command already being sent: no jump, and no creep.
+struct GraspBias
+{
+    bool set = false;
+    Eigen::Vector3d p[4];       // FK palm - commanded palm, heading frame [m]
+    Eigen::Matrix3d E[4];       // commanded -> FK palm rotation, palm frame
+};
+static GraspBias g_bias;
+
 static void palmTargets(const double x[COOP_NX], const CoopScenario& scen, PalmMode mode,
                         Eigen::Vector3d pos[4], Eigen::Matrix3d rot[4])
 {
@@ -331,9 +344,14 @@ static void handCommand(const double x[COOP_NX], int r, coopCommandIPC& cmd, con
     const Eigen::Vector3d pB(x[3 * r], x[3 * r + 1], 0.0);
     for (int side = 0; side < 2; side++) {
         const int h = 2 * r + side;
-        const Eigen::Vector3d xi = RB.transpose() * (pos[h] - pB);   // z stays the height above the floor
+        Eigen::Vector3d xi = RB.transpose() * (pos[h] - pB);   // z stays the height above the floor
+        Eigen::Matrix3d Rc = RB.transpose() * rot[h];
+        if (g_bias.set) {                                         // grasp_zero: fk (see GraspBias)
+            xi -= g_bias.p[h];
+            Rc = Rc * g_bias.E[h].transpose();
+        }
         for (int i = 0; i < 3; i++) cmd.hand_pos[3 * side + i] = xi[i];
-        const Eigen::Quaterniond q(RB.transpose() * rot[h]);
+        const Eigen::Quaterniond q(Rc);
         cmd.hand_quat[4 * side + 0] = q.w();
         cmd.hand_quat[4 * side + 1] = q.x();
         cmd.hand_quat[4 * side + 2] = q.y();
@@ -855,6 +873,14 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     int zeroN = 0;                         // grasp zeroing: samples averaged while the box settles
     Eigen::Vector3d zeroP[4];
     Eigen::Vector4d zeroQ[4];              // quaternion sums (w x y z), same hemisphere
+    // grasp_zero: fk: each palm on the box (FK + mocap), and the policy's tracking error
+    int fkN = 0;
+    Eigen::Vector3d fkD[4], fkB[4];        // sums: palm in the payload frame; FK - commanded palm (heading frame)
+    Eigen::Vector4d fkQ[4], fkE[4];        // sums: palm rotation offset from the nominal grasp; commanded -> FK
+    Eigen::Vector3d fkTrueD[4];            // sim only: the simulator's palms in its box frame (sums)
+    double rNominal[4][3];                 // the nominal grasp points (the NMPC's until the zeroing)
+    for (int h = 0; h < 4; h++)
+        for (int i = 0; i < 3; i++) rNominal[h][i] = nmpc.params().r[h][i];
     double uOk[2][3] = {};                 // last walking command sent by the NMPC (holds send 0, not stored)
     bool cmdLost = false;                  // ... too many: stop at the next cycle
 
@@ -978,6 +1004,41 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     zeroQ[k] += qv;
                 }
                 zeroN++;
+                // grasp_zero: fk: where each palm really is on the box (FK on the measured pelvis, in the
+                // measured payload frame), its rotation from the nominal grasp, and the policy's error.
+                const bool fkAll = g_fk.valid[0] && g_fk.valid[1] && g_fk.valid[2] && g_fk.valid[3];
+                if (fkAll) {
+                    const Eigen::Vector3d po(x[54], x[55], x[56]);
+                    const Eigen::Matrix3d Ro = stateRot(x + 57);
+                    auto addQ = [&](Eigen::Vector4d& sum, const Eigen::Matrix3d& R) {
+                        const Eigen::Quaterniond q(R);
+                        Eigen::Vector4d v(q.w(), q.x(), q.y(), q.z());
+                        if (fkN > 0 && v.dot(sum) < 0) v = -v;          // q and -q: the same rotation
+                        sum += v;
+                    };
+                    for (int h = 0; h < 4; h++) {
+                        const int r = h / 2, side = h % 2, o = 6 + 12 * h;
+                        if (fkN == 0) {
+                            fkD[h].setZero(); fkB[h].setZero(); fkQ[h].setZero(); fkE[h].setZero(); fkTrueD[h].setZero();
+                        }
+                        fkD[h] += Ro.transpose() * (g_fk.pos[h] - po);
+                        const Eigen::Matrix3d Rnom = stateRot(x + o + 3) * palmTiltRot(side, scen.palmTilt(h));
+                        addQ(fkQ[h], Rnom.transpose() * g_fk.rot[h]);
+                        const double* fp = st[r].palm_pos + 3 * side;           // heading frame, z from the floor
+                        const double* fq = st[r].palm_quat + 4 * side;
+                        const double* cp = hands[r].hand_pos + 3 * side;
+                        const double* cq = hands[r].hand_quat + 4 * side;
+                        fkB[h] += Eigen::Vector3d(fp[0] - cp[0], fp[1] - cp[1], fp[2] - cp[2]);
+                        const Eigen::Matrix3d Rf = Eigen::Quaterniond(fq[0], fq[1], fq[2], fq[3]).normalized().toRotationMatrix();
+                        const Eigen::Matrix3d Rc = Eigen::Quaterniond(cq[0], cq[1], cq[2], cq[3]).normalized().toRotationMatrix();
+                        addQ(fkE[h], Rc.transpose() * Rf);
+                        if (!hardware)
+                            fkTrueD[h] += quatToRot(world.box_quat).transpose() *
+                                          (Eigen::Vector3d(world.palm_pos[h][0], world.palm_pos[h][1], world.palm_pos[h][2]) -
+                                           Eigen::Vector3d(world.box_pos[0], world.box_pos[1], world.box_pos[2]));
+                    }
+                    fkN++;
+                }
             }
             double slip;
             if (!hardware && world.grasp_active && boxDropped(nmpc.params(), world, slip)) {
@@ -985,7 +1046,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 setStage(DONE);
             } else if (!bothIn) {
                 setStage(DONE);
-            } else if (boxOnPalms && now - stageStart >= settleS && zeroN == 0) {
+            } else if (boxOnPalms && now - stageStart >= settleS && (zeroN == 0 || (scen.graspZero() == "fk" && fkN == 0))) {
                 if (now >= nextPrint) {
                     std::printf("[coop] no measurement to zero the grasp yet\n");
                     nextPrint = now + 1.0;
@@ -1006,14 +1067,72 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     std::printf("  %s (%+.1f %+.1f %+.1f | %.1f)", k == 0 ? "1L" : k == 1 ? "1R" : k == 2 ? "2L" : "2R",
                                 100 * g_zero.p[k].x(), 100 * g_zero.p[k].y(), 100 * g_zero.p[k].z(),
                                 Eigen::AngleAxisd(g_zero.R[k]).angle() * 180 / M_PI);
-                std::printf("\n");
-                if (worstP > scen.graspMonitorPosM() || worstDeg > scen.graspMonitorRotDeg()) {
-                    std::printf("[coop] NO START: a palm is %.1f cm / %.0f deg from its grasp on the box (limit "
-                                "%.1f cm / %.0f deg). Check the box placement and the mocap offsets.\n",
-                                100 * worstP, worstDeg, 100 * scen.graspMonitorPosM(), scen.graspMonitorRotDeg());
+                std::printf("%s\n", scen.graspZero() == "fk" ? "  (commanded palms, for comparison)" : "");
+                // grasp_zero: fk: the measured grasp (FK + mocap) replaces the nominal one; the start check
+                // uses it (how far each palm is from its nominal grasp).
+                double dMeas[4][3];
+                double worstZ = 0.0;                   // grasp_zero fk: largest vertical offset from nominal
+                Eigen::Matrix3d fkRz[4], fkEb[4];
+                Eigen::Vector3d fkBp[4];
+                if (scen.graspZero() == "fk") {
+                    worstP = worstDeg = 0.0;
+                    double worstTrue = 0.0, worstBias = 0.0, worstBiasDeg = 0.0;
+                    worstZ = 0.0;
+                    std::printf("[coop] grasp measured (FK + mocap, %d samples): palm on the box - nominal grasp "
+                                "(cm, payload frame | deg); policy error FK - command (cm | deg):\n", fkN);
+                    for (int h = 0; h < 4; h++) {
+                        const Eigen::Vector3d d = fkD[h] / fkN;
+                        for (int i = 0; i < 3; i++) dMeas[h][i] = d[i];
+                        const Eigen::Vector3d dd = d - Eigen::Vector3d(rNominal[h][0], rNominal[h][1], rNominal[h][2]);
+                        const Eigen::Vector4d qz = fkQ[h].normalized(), qe = fkE[h].normalized();
+                        fkRz[h] = Eigen::Quaterniond(qz[0], qz[1], qz[2], qz[3]).toRotationMatrix();
+                        fkEb[h] = Eigen::Quaterniond(qe[0], qe[1], qe[2], qe[3]).toRotationMatrix();
+                        fkBp[h] = fkB[h] / fkN;
+                        const double az = Eigen::AngleAxisd(fkRz[h]).angle() * 180 / M_PI;
+                        const double ae = Eigen::AngleAxisd(fkEb[h]).angle() * 180 / M_PI;
+                        worstP = std::max(worstP, dd.norm());
+                        worstZ = std::max(worstZ, std::fabs(dd.z()));
+                        worstDeg = std::max(worstDeg, az);
+                        worstBias = std::max(worstBias, fkBp[h].norm());
+                        worstBiasDeg = std::max(worstBiasDeg, ae);
+                        std::printf("[coop]   %s  grasp (%+.1f %+.1f %+.1f | %.1f)  policy error (%+.1f %+.1f %+.1f | %.1f)",
+                                    h == 0 ? "1L" : h == 1 ? "1R" : h == 2 ? "2L" : "2R", 100 * dd.x(), 100 * dd.y(),
+                                    100 * dd.z(), az, 100 * fkBp[h].x(), 100 * fkBp[h].y(), 100 * fkBp[h].z(), ae);
+                        if (!hardware) {
+                            const Eigen::Vector3d dt = fkTrueD[h] / fkN;
+                            worstTrue = std::max(worstTrue, (d - dt).norm());
+                            std::printf("  | sim truth (%+.1f %+.1f %+.1f), measured - truth %.2f cm",
+                                        100 * (dt.x() - rNominal[h][0]), 100 * (dt.y() - rNominal[h][1]),
+                                        100 * (dt.z() - rNominal[h][2]), 100 * (d - dt).norm());
+                        }
+                        std::printf("\n");
+                    }
+                    std::printf("[coop]   largest: grasp %.1f cm / %.1f deg from nominal; policy error %.1f cm / %.1f deg%s",
+                                100 * worstP, worstDeg, 100 * worstBias, worstBiasDeg, hardware ? "\n" : "");
+                    if (!hardware) std::printf("; measured vs sim truth %.2f cm\n", 100 * worstTrue);
+                }
+                if (worstP > scen.graspStartPosM() || worstDeg > scen.graspStartRotDeg() ||
+                    (scen.graspZero() == "fk" && worstZ > scen.graspStartZM())) {
+                    std::printf("[coop] NO START: a palm is %.1f cm (%.1f cm vertically) / %.0f deg from its nominal grasp "
+                                "on the box (limit %.1f cm, %.1f cm vertically / %.0f deg). Check the box placement and the "
+                                "mocap offsets.\n", 100 * worstP, 100 * worstZ, worstDeg, 100 * scen.graspStartPosM(),
+                                100 * scen.graspStartZM(), scen.graspStartRotDeg());
                     setStage(DONE);
                 } else {
                     g_zero.set = true;
+                    if (scen.graspZero() == "fk") {
+                        // The NMPC now holds the box where the palms really are; the hand commands take the
+                        // policy's error off (GraspBias); the rotation offset stays in the palm targets.
+                        nmpc.setGraspPoints(dMeas);
+                        for (int h = 0; h < 4; h++) {
+                            g_zero.p[h].setZero();
+                            g_zero.R[h] = fkRz[h];
+                            g_bias.p[h] = fkBp[h];
+                            g_bias.E[h] = fkEb[h];
+                        }
+                        g_bias.set = true;
+                        nmpc.projectToGrasp(x);        // this cycle's state on the measured grasps
+                    }
                     logFile = logPath(std::string(hardware ? "hw_" : "sim_") + scen.name() +
                                       (realMocap && !hardware ? "_realmocap" : "") + (shadow ? "_shadow" : "") +
                                       (tag.empty() ? "" : "_" + tag));

@@ -143,9 +143,15 @@ def main():
         xml, k = re.subn(rf'<frame name="{frame}" pos="[^"]*"( euler="[^"]*")?>',
                          f'<frame name="{frame}" pos="{fx:.3f} {fy:.3f} 0" euler="0 0 {fyaw:g}">', xml)
         assert k == 1, frame
-    bx, by = T(0.0, 0.0)
+    # sim_box_offset [dx, dy, dz, dyaw_deg]: the box put on the hands this far from its nominal pose (box
+    # frame): a known grasp offset (the tape sticks each hand wherever it is), to test grasp_zero.
+    dx, dy, dz, dyaw = (list(scen.get("sim_box_offset") or []) + [0.0, 0.0, 0.0, 0.0])[:4]
+    if dz < 0:
+        sys.exit("sim_box_offset: dz must be >= 0 (a lower box would start inside the palms)")
+    bx, by = T(dx, dy)
+    bz += dz
     xml, k = re.subn(r'<body name="payload" pos="[^"]*"( euler="[^"]*")?>',
-                     f'<body name="payload" pos="{bx:.3f} {by:.3f} {bz:.3f}" euler="0 0 {syaw:g}">', xml)
+                     f'<body name="payload" pos="{bx:.4f} {by:.4f} {bz:.4f}" euler="0 0 {syaw + dyaw:g}">', xml)
     assert k == 1, "payload body"
     grasp = scen.get("sim_grasp", "tape")
     if grasp not in ("rest", "tape"):

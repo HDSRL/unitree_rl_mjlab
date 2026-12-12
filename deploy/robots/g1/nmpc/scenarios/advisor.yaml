@@ -19,7 +19,15 @@
 #   sim_tape:   {limit_N: 30, solref: [0.05, 1.0]}: tape strength (tears above limit_N for 10 ms)
 #   sim_box:    {half, dz, friction, mass}: another box (default: the lab's, 0.14 m above the palms)
 #   payload_estimate: box (default: mocap on the box), palms or hybrid
+#   grasp_zero: fk (default: each palm's grasp on the box measured at the start from mocap + forward
+#               kinematics and given to the NMPC; the policy's tracking error taken off the hand
+#               commands) or command (the commanded palms vs the nominal grasp, the old way)
+#   sim_box_offset: [dx, dy, dz, dyaw_deg]: the box placed on the hands this far from its nominal pose
+#               (box frame, m and deg; simulator only): a known grasp offset for testing grasp_zero
 #   grasp_monitor, command_monitor: limits of the coordinator's safety layers (g1_coop_nmpc.cpp)
+#               grasp_monitor also start_pos_m / start_rot_deg: no start if a palm is farther from its
+#               nominal grasp (default 0.08 m / 20 deg with grasp_zero fk, else pos_m / rot_deg), and
+#               start_z_m: its vertical part (grasp_zero fk; default 0.03 m: the box rests on the palms)
 #   test_faults: corrupted NMPC commands, to test the command monitor (fault.yaml)
 #   palm_tilt_deg, squeeze_m, pregrasp_m: hand details (defaults 45, 0, 0.04)
 # After editing, regenerate the MuJoCo scene: simulate/scripts/make_coop_scene.py <this file>

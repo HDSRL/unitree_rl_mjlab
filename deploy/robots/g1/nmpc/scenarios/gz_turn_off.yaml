@@ -1,0 +1,7 @@
+# TEST (grasp zeroing, 2026-12-11): turn 20 deg with the box off its nominal pose; grasp measured from FK + mocap
+tsim: 26
+waypoints:
+  - [0.0, 0.0, 0.85, 20, 12]   # turn the box 20 deg in place (the robots step around it)
+  - [0.0, 0.0, 0.85, 20, 8]
+obstacles: []
+sim_box_offset: [0.02, 0.015, 0.005, 3.0]   # box 2 cm toward B, 1.5 cm left, 0.5 cm up, 3 deg turned on the hands

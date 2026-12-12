@@ -8,9 +8,13 @@
 //                          Hf (barriers), Gres (grasp residual), Cmd (pelvis-frame hand
 //                          commands) and nlp_bounds (lbg, ubg of the NLP).
 //
-// The grasp points r_h (where each palm holds the box, in the payload frame) are a PARAMETER, not
-// a constant: the coordinator measures them when the box is on the hands and passes them to every
-// solve (and to Fd, Geq, Gres). coop_nmpc_params.hpp only gives their nominal values.
+// The grasp points r_h (where each palm holds the box, payload frame) are not compiled in: the
+// model uses the lever arm a_h = p_h - p_o of the state, which equals R_o r_h on the rigid grasp,
+// and the discrete model rotates it with the box for ANY a_h (a_h' = exp(Ts wo^) a_h), so the hands
+// stay on the grasp they start on. The coordinator puts the hands on the grasp measured when the box
+// is on the hands (CoopNMPC::setGraspPoints, projectToGrasp); the solver never needs r_h itself.
+// (r_h as a solver parameter instead, 2026-12-11: same results but the extra Jacobian entries made
+// MA57's factorization 2-18x slower.) Only Gres, the monitor, takes r_h as an input.
 //
 // Same split as PayloadAware (multi_a1_payload_nmpccodegen.cpp): this program runs once,
 // offline; the controller only loads the .so files. Run it from deploy/robots/g1/build:
@@ -140,10 +144,13 @@ int main()
 
     SX x = SX::sym("x", nx);
     SX u = SX::sym("u", nu);
-    SX grasp = SX::sym("grasp", 3 * 4);   // r_h of the 4 hands, payload frame: [r_1; r_2; r_3; r_4]
+    SX grasp = SX::sym("grasp", 3 * 4);   // r_h of the 4 hands, payload frame (only for Gres, the monitor)
     StateParts S = unpack(x);
-    std::vector<SX> rH(4);
-    for (int h = 0; h < 4; h++) rH[h] = grasp(Slice(3 * h, 3 * h + 3));
+    std::vector<SX> rH(4), aH(4);
+    for (int h = 0; h < 4; h++) {
+        rH[h] = grasp(Slice(3 * h, 3 * h + 3));
+        aH[h] = S.pH[h] - S.po;              // lever arm payload -> hand h (= R_o r_h on the grasp)
+    }
     SX uo = u(Slice(30, 36));
     SX vo = uo(Slice(0, 3));
     SX wo = uo(Slice(3, 6));
@@ -163,7 +170,7 @@ int main()
         SX uh = handU(u, h, P);
         SX Eh, Gh;
         so3Exp(Ts * uh(Slice(3, 6)), Eh, Gh);
-        SX pn = S.pH[h] + Ts * uh(Slice(0, 3)) + mtimes(Gk, mtimes(S.Ro, rH[h]));   // (33)
+        SX pn = S.pH[h] + Ts * uh(Slice(0, 3)) + mtimes(Gk, aH[h]);   // (33), R_o r_h = a_h
         SX Rn = mtimes(Eh, S.RH[h]);                                                       // (32)
         xnParts.push_back(pn);
         xnParts.push_back(SX::reshape(Rn, 9, 1));
@@ -171,18 +178,18 @@ int main()
     xnParts.push_back(pon);
     xnParts.push_back(SX::reshape(Ron, 9, 1));
     SX xn = SX::vertcat(xnParts);
-    Function Fd("Fd", {x, u, grasp}, {xn});
+    Function Fd("Fd", {x, u}, {xn});
 
     // ------------------------------------------------ 2) Grasp velocity equalities S*u_i = A_i(q_o)*u_o (9-10)
     std::vector<SX> geqParts;
     for (int h = 0; h < 4; h++) {
         SX uh = handU(u, h, P);
-        SX Ar = mtimes(S.Ro, rH[h]);
+        SX Ar = aH[h];                       // R_o r_h = a_h
         geqParts.push_back(uh(Slice(0, 3)) - (vo - mtimes(hat(Ar), wo)));
         geqParts.push_back(uh(Slice(3, 6)) - wo);
     }
     SX geq = SX::vertcat(geqParts);
-    Function Geq("Geq", {x, u, grasp}, {geq});
+    Function Geq("Geq", {x, u}, {geq});
 
     // ------------------------------------------------ 3) Node-level grasp residual (monitored, not imposed)
     std::vector<SX> gresParts;
@@ -321,15 +328,13 @@ int main()
 
     // ------------------------------------------------ 7) NLP (36-37), multiple shooting
     // Decision vector z = [vec(X); vec(U)], X is 66 x (N+1), U is 36 x N (same order as Opti).
-    // Parameter vector p = [x0 (66); uprev (36); vec(REF) (18 x (N+1)); obstacle slots (5 K);
-    //                      grasp points (12)].
+    // Parameter vector p = [x0 (66); uprev (36); vec(REF) (18 x (N+1)); obstacle slots (5 K)].
     SX X = SX::sym("X", nx, N + 1);
     SX U = SX::sym("U", nu, N);
     SX x0 = SX::sym("x0", nx);
     SX uprev = SX::sym("uprev", nu);
     SX REF = SX::sym("REF", COOP_NREF, N + 1);
     SX OBS = SX::sym("OBS", COOP_NOBS_PAR * K);   // the same obstacles at every node (they do not move)
-    SX GR = SX::sym("GR", 3 * 4);                 // the grasp points r_h (the same at every node)
 
     // Weights on input changes: [base 3, hands 12] per robot, then payload 6.
     std::vector<double> wdu;
@@ -365,10 +370,10 @@ int main()
         J += Ts * (Lx(std::vector<SX>{xk, refk})[0] + Lu(std::vector<SX>{xk, uk, refk})[0] + duCost);
 
         // model (grasp-consistent)
-        g.push_back(X(Slice(), k + 1) - Fd(std::vector<SX>{xk, uk, GR})[0]);
+        g.push_back(X(Slice(), k + 1) - Fd(std::vector<SX>{xk, uk})[0]);
         for (int j = 0; j < nx; j++) { lbg.push_back(0); ubg.push_back(0); }
         // S u_i = A_i(q_o) u_o
-        g.push_back(Geq(std::vector<SX>{xk, uk, GR})[0]);
+        g.push_back(Geq(std::vector<SX>{xk, uk})[0]);
         for (int j = 0; j < 24; j++) { lbg.push_back(0); ubg.push_back(0); }
         // U_i (base), U_o
         std::vector<SX> ub;
@@ -391,7 +396,7 @@ int main()
     J += P.wT * Lx(std::vector<SX>{X(Slice(), N), REF(Slice(), N)})[0];
 
     SX z = SX::vertcat({SX::reshape(X, nx * (N + 1), 1), SX::reshape(U, nu * N, 1)});
-    SX p = SX::vertcat({x0, uprev, SX::reshape(REF, COOP_NREF * (N + 1), 1), OBS, GR});
+    SX p = SX::vertcat({x0, uprev, SX::reshape(REF, COOP_NREF * (N + 1), 1), OBS});
     SX gAll = SX::vertcat(g);
     SXDict nlp = {{"x", z}, {"f", J}, {"g", gAll}, {"p", p}};
 

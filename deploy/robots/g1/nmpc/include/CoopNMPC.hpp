@@ -14,10 +14,10 @@
 //   X: 66 x (N+1) -> X[66 * k + i],  U: 36 x N -> U[36 * k + i],  REF: 18 x (N+1).
 // Obstacles reach the solver as COOP_NOBS_SLOTS slots of (x, y, z, radius, active): see
 // CoopScenario::updateSlots().
-// The grasp points r_h (params().r: where each palm holds the box, payload frame) reach the solver
-// as parameters too: nominal (coop_nmpc_params.hpp) until setGraspPoints() changes them, e.g. to the
-// grasp measured once the box is on the hands. Every solve, model() and graspResidualInf() and
-// projectToGrasp() use the current ones.
+// The grasp points r_h (params().r: where each palm holds the box, payload frame): nominal
+// (coop_nmpc_params.hpp) until setGraspPoints() changes them, e.g. to the grasp measured once the
+// box is on the hands. projectToGrasp() puts the hands on them, and the solver keeps them there (its
+// model uses the lever arm p_h - p_o of the state, not r_h); graspResidualInf() checks against them.
 
 #include <casadi/casadi.hpp>
 #include <string>
@@ -31,7 +31,7 @@ private:
     CoopNMPCParams params_;
 
     casadi::Function solver_;   // IPOPT, built from g1_coop_nmpc_nlp.so
-    casadi::Function fd_;       // model:   (x, u, grasp points) -> x_next
+    casadi::Function fd_;       // model:   (x, u) -> x_next
     casadi::Function hf_;       // barriers: x -> h (nh)
     casadi::Function gres_;     // grasp residual: (x, grasp points) -> 24
     casadi::Function cmd_;      // pelvis-frame hand commands: (x, u) -> 24

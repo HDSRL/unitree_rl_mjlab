@@ -1,0 +1,9 @@
+# TEST (grasp zeroing, 2026-12-11): box placed off its nominal pose on the hands; the grasp measured from FK + mocap
+# Copy of stage4_walk.yaml with the lines at the end added.
+# Hardware stage 4, WALK: 1 m straight along the box (robot A forward, robot B backward) in 20 s,
+# peak ~0.1 m/s, no obstacles, then stand. Format: see advisor.yaml.
+tsim: 26
+waypoints:
+  - [1.0, 0.0, 0.85, 0, 20]
+obstacles: []
+sim_box_offset: [0.02, 0.015, 0.005, 3.0]   # box 2 cm toward B, 1.5 cm left, 0.5 cm up, 3 deg turned on the hands

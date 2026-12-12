@@ -42,12 +42,16 @@ private:
     double pregrasp_;                  // before the grasp, palms this far out from the box [m]
     std::vector<double> simBoxHalf_;   // the sim box half sizes, if the scenario gives them
     std::string estimate_;             // payload pose for the NMPC: "palms", "box" or "hybrid"
+    std::string graspZero_;            // grasp zeroing: "fk" (measured d) or "command" (the old way)
     // Grasp monitor (coordinator safety layer): stop the NMPC when the measured palms are this far
     // from where the rigid grasp constraints put them for the measured payload.
     bool graspMonOn_ = true;
     double graspMonPosM_ = 0.05;
     double graspMonRotDeg_ = 20.0;
     int graspMonCycles_ = 2;           // consecutive NMPC cycles over the limit before stopping
+    double graspStartPosM_ = -1.0;     // start check: palm vs its NOMINAL grasp (-1: the default below)
+    double graspStartRotDeg_ = -1.0;
+    double graspStartZM_ = 0.03;       // start check, grasp_zero fk: vertical part (box resting on the palms)
     // Command monitor (coordinator safety layer): an NMPC command outside these limits is not
     // sent; the robots hold (no walking, hands at the last good command).
     bool cmdMonOn_ = true;
@@ -89,6 +93,14 @@ public:
     double graspMonitorPosM() const { return graspMonPosM_; }
     double graspMonitorRotDeg() const { return graspMonRotDeg_; }
     int graspMonitorCycles() const { return graspMonCycles_; }
+    // The start check (at the zeroing): how far a palm may be from its NOMINAL grasp. With grasp_zero: fk
+    // the NMPC uses the measured grasp, so this only catches gross mistakes (box not on the hands, wrong
+    // mocap calibration, box turned 180 deg): default 8 cm / 20 deg. With command: the monitor's limits.
+    double graspStartPosM() const { return graspStartPosM_ >= 0 ? graspStartPosM_ : (graspZero_ == "fk" ? 0.08 : graspMonPosM_); }
+    double graspStartRotDeg() const { return graspStartRotDeg_ >= 0 ? graspStartRotDeg_ : graspMonRotDeg_; }
+    // ... and, with grasp_zero fk, its vertical part (payload frame z): the box must rest on the palms
+    // (the robots' distance varies by several cm, the palm height does not): default 3 cm.
+    double graspStartZM() const { return graspStartZM_; }
     bool commandMonitorOn() const { return cmdMonOn_; }
     double commandStepM() const { return cmdStepM_; }
     double commandStepDeg() const { return cmdStepDeg_; }
@@ -104,6 +116,11 @@ public:
     //          the palms (the box rests on them: the hands must not chase it down when it tilts)
     // Welded scenarios always use the box.
     const std::string& estimate() const { return estimate_; }
+    // Grasp zeroing at the start (box on the hands): "fk" = measure each palm on the box from mocap +
+    // forward kinematics, give it to the NMPC as its grasp point r_h, and subtract the policy's
+    // tracking error from every hand command; "command" = the commanded palm poses vs the nominal
+    // grasp, added to the palm targets (before 2026-12-11).
+    const std::string& graspZero() const { return graspZero_; }
     void setEstimate(const std::string& e) { estimate_ = e; }   // command-line override (sim tests)
     // Grasp geometry (r, xibar per hand) and box size as CSV, for the plots.
     void writeLayoutFile(const std::string& path, const CoopNMPCParams& P) const;
