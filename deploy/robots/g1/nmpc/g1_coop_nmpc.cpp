@@ -1056,15 +1056,20 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                         if (fkN == 0) {
                             fkD[h].setZero(); fkB[h].setZero(); fkQ[h].setZero(); fkE[h].setZero(); fkTrueD[h].setZero();
                         }
-                        fkD[h] += Ro.transpose() * (g_fk.pos[h] - po);
+                        // the palms as measured this cycle (FK on the mocap base; in sim tests also
+                        // the injected noise and offsets): the same numbers the grasp monitor uses
+                        const Eigen::Vector3d pm(meas.palm_pos[h][0], meas.palm_pos[h][1], meas.palm_pos[h][2]);
+                        fkD[h] += Ro.transpose() * (pm - po);
                         const Eigen::Matrix3d Rnom = stateRot(x + o + 3) * palmTiltRot(side, scen.palmTilt(h));
-                        addQ(fkQ[h], Rnom.transpose() * g_fk.rot[h]);
-                        const double* fp = st[r].palm_pos + 3 * side;           // heading frame, z from the floor
-                        const double* fq = st[r].palm_quat + 4 * side;
+                        addQ(fkQ[h], Rnom.transpose() * quatToRot(meas.palm_quat[h]));
+                        // the same measured palm in this robot's heading frame (z from the floor), as
+                        // the commands are: on hardware exactly g1_ctrl's FK palm (st[r].palm_pos)
+                        const Eigen::Matrix3d RBr = rotZ(x[3 * r + 2]);
+                        const Eigen::Vector3d fp = RBr.transpose() * (pm - Eigen::Vector3d(x[3 * r], x[3 * r + 1], 0.0));
                         const double* cp = hands[r].hand_pos + 3 * side;
                         const double* cq = hands[r].hand_quat + 4 * side;
                         fkB[h] += Eigen::Vector3d(fp[0] - cp[0], fp[1] - cp[1], fp[2] - cp[2]);
-                        const Eigen::Matrix3d Rf = Eigen::Quaterniond(fq[0], fq[1], fq[2], fq[3]).normalized().toRotationMatrix();
+                        const Eigen::Matrix3d Rf = RBr.transpose() * quatToRot(meas.palm_quat[h]);
                         const Eigen::Matrix3d Rc = Eigen::Quaterniond(cq[0], cq[1], cq[2], cq[3]).normalized().toRotationMatrix();
                         addQ(fkE[h], Rc.transpose() * Rf);
                         if (!hardware)

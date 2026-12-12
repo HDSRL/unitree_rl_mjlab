@@ -52,3 +52,5 @@ done
 echo
 echo "=== summary"
 printf '%s\n' "${RESULTS[@]}"
+# exit status: 0 only if every case ran and passed
+for r in "${RESULTS[@]}"; do [[ "$r" == PASS* ]] || exit 1; done

@@ -59,6 +59,7 @@ public:
         policy_wake_late_over_1ms_count_ = 0;
         // reset safety counters
         safety_tau_over_count_ = 0;
+        safety_imu_bad_count_ = 0;
         // CoopNMPC: attach to the coordinator's shared memory, start with "stand still".
         if (coop_enabled_) {
             coop_enter();
@@ -221,6 +222,7 @@ private:
     double coop_next_attach_try_ = 0.0;      // retry attaching once per second
     double coop_stale_since_ = -1.0;         // when the command went stale (-1 = fresh)
     double coop_bad_cmd_print_ = -1e9;       // last "invalid command" message (printed at most once a second)
+    int safety_imu_bad_count_ = 0;           // consecutive invalid IMU quaternions (debounced like the torque)
     int coop_last_phase_ = -1;               // for log messages on phase changes
     bool coop_was_fresh_ = false;
     void coop_enter();     // policy thread not running yet

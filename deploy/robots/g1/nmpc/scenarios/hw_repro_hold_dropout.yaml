@@ -1,0 +1,10 @@
+# TEST (2026-12-12): hw_repro_hold with the box markers lost for 0.6 s at t = 8 s (as the Payload
+# rigid body showed on 2026-12-10): the robots must hold, then stop (3 cycles without a measurement).
+tsim: 30
+waypoints:
+  - [0.0, 0.0, 0.85, 0, 10]   # stay
+obstacles: []
+sim_robots: [[-0.552, 0.033, 0], [0.476, 0.015, 180]]
+sim_box_offset: [0.0, 0.0, 0.0, 9.4]
+test_faults:
+  - {t: 8.0, kind: mocap_freeze, body: 2, duration: 0.6}

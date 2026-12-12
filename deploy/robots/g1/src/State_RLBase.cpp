@@ -462,13 +462,24 @@ bool State_RLBase::safety_limits_exceeded()
         }
     }
 
-    // Tilt from vertical, from the IMU quaternion (w, x, y, z): cos(tilt) = 1 - 2(x^2 + y^2).
+    // Tilt from vertical, from the IMU quaternion (w, x, y, z): cos(tilt) = 1 - 2(x^2 + y^2) / |q|^2.
+    // A reading that is not a rotation (length far from 1, e.g. all zeros: it would read "upright")
+    // is a sensor fault: trips after the same debounce as the torque, so one glitch does not.
     const auto& quat = FSMState::lowstate->msg_.imu_state().quaternion();
-    const float cos_tilt = 1.0f - 2.0f * (quat[1] * quat[1] + quat[2] * quat[2]);
-    if (!(cos_tilt >= safety_min_cos_tilt_)) {
-        spdlog::critical("SAFETY: tilt {:.1f} deg exceeds limit -> Passive",
-                         std::acos(std::clamp(cos_tilt, -1.0f, 1.0f)) * 180.0f / static_cast<float>(M_PI));
-        return true;
+    const float n2 = quat[0] * quat[0] + quat[1] * quat[1] + quat[2] * quat[2] + quat[3] * quat[3];
+    if (!(std::fabs(std::sqrt(n2) - 1.0f) <= 0.1f)) {
+        if (++safety_imu_bad_count_ > safety_tau_debounce_ticks_) {
+            spdlog::critical("SAFETY: IMU quaternion invalid (length {:.3f}) -> Passive", std::sqrt(n2));
+            return true;
+        }
+    } else {
+        safety_imu_bad_count_ = 0;
+        const float cos_tilt = 1.0f - 2.0f * (quat[1] * quat[1] + quat[2] * quat[2]) / n2;
+        if (!(cos_tilt >= safety_min_cos_tilt_)) {
+            spdlog::critical("SAFETY: tilt {:.1f} deg exceeds limit -> Passive",
+                             std::acos(std::clamp(cos_tilt, -1.0f, 1.0f)) * 180.0f / static_cast<float>(M_PI));
+            return true;
+        }
     }
 
 
@@ -518,11 +529,22 @@ void State_RLBase::coop_update()
         return;   // zero command from coop_enter()
     }
 
+    // Hold: walking zero and the hand goal set to where the hand targets are now, so they stop at
+    // once (an empty goal would keep the previous goal, and the targets would still glide to it).
+    auto hold = [&]() {
+        env->external_vel = {0.0f, 0.0f, 0.0f};
+        if (env->hand_target.size() == 6 && env->hand_target_quat.size() == 8) {
+            env->external_hand_goal = env->hand_target;
+            env->external_hand_goal_quat = env->hand_target_quat;
+        } else {
+            env->external_hand_goal.clear();         // no target yet: keep the current goal
+            env->external_hand_goal_quat.clear();
+        }
+    };
+
     // 1. Attach if needed, at most once per second.
     if (!ipc_coop_nmpc::attached()) {
-        env->external_vel = {0.0f, 0.0f, 0.0f};
-        env->external_hand_goal.clear();
-        env->external_hand_goal_quat.clear();
+        hold();
         if (now < coop_next_attach_try_) {
             return;
         }
@@ -553,10 +575,7 @@ void State_RLBase::coop_update()
     ipc_coop_nmpc::readCommand(coop_robot_, cmd);
     const bool fresh = cmd.seq > 0 && (now - cmd.stamp) < coop_cmd_timeout_s_;
     if (!fresh || cmd.phase == COOP_PHASE_WAIT) {
-        // Stand still; an empty hand goal keeps the current one.
-        env->external_vel = {0.0f, 0.0f, 0.0f};
-        env->external_hand_goal.clear();
-        env->external_hand_goal_quat.clear();
+        hold();                                      // stand still, hands stop where they are
         if (!fresh) {
             if (coop_was_fresh_) {
                 spdlog::warn("CoopNMPC: coordinator command is {:.2f} s old: standing still", now - cmd.stamp);
@@ -596,9 +615,7 @@ void State_RLBase::coop_update()
             if (!std::isfinite(n2) || std::fabs(std::sqrt(n2) - 1.0) > 0.05) bad = "hand rotation (not a unit quaternion)";
         }
         if (bad) {
-            env->external_vel = {0.0f, 0.0f, 0.0f};
-            env->external_hand_goal.clear();         // empty: keep the current hand goal
-            env->external_hand_goal_quat.clear();
+            hold();                                  // stand still, hands stop where they are
             if (now - coop_bad_cmd_print_ > 1.0) {
                 spdlog::error("CoopNMPC: invalid command from the coordinator ({}): ignored, standing still, hands hold", bad);
                 coop_bad_cmd_print_ = now;
