@@ -1,0 +1,9 @@
+# TEST (2026-12-11): a mismatch larger than on hardware: the box turned 15 deg on the hands and robot A
+# placed 4 cm off sideways, then the 1 m walk (stage4_walk). The NMPC must start and stay stable.
+# Format: see advisor.yaml.
+tsim: 26
+waypoints:
+  - [1.0, 0.0, 0.85, 0, 20]   # 1 m along the box x (A -> B)
+obstacles: []
+sim_robots: [[-0.53, 0.04, 0], [0.53, 0.0, 180]]
+sim_box_offset: [0.0, 0.0, 0.0, 15.0]

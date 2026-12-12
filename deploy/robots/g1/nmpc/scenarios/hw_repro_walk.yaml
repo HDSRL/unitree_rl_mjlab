@@ -1,0 +1,11 @@
+# TEST (2026-12-11): the hardware start of 20:08 reproduced in sim, then the 1 m walk (stage4_walk). The zeroing
+# there found the box turned ~9.4 deg on the hands, robot A's hands 6.5 cm back / 4.3 cm sideways from
+# nominal, B's within 1 cm, and the box ~3 cm lower on the palms (rubber hands; NOT reproducible here:
+# the sim hands hold it higher). The sim robots stand ~4 cm farther from the box than nominal by
+# themselves, so they are placed to give the hardware's hand offsets. Format: see advisor.yaml.
+tsim: 26
+waypoints:
+  - [1.0, 0.0, 0.85, 0, 20]   # 1 m along the box x (A -> B)
+obstacles: []
+sim_robots: [[-0.552, 0.033, 0], [0.476, 0.015, 180]]
+sim_box_offset: [0.0, 0.0, 0.0, 9.4]

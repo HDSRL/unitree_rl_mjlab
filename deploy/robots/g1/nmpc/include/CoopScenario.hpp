@@ -51,7 +51,7 @@ private:
     int graspMonCycles_ = 2;           // consecutive NMPC cycles over the limit before stopping
     double graspStartPosM_ = -1.0;     // start check: palm vs its NOMINAL grasp (-1: the default below)
     double graspStartRotDeg_ = -1.0;
-    double graspStartZM_ = 0.03;       // start check, grasp_zero fk: vertical part (box resting on the palms)
+    double graspStartZM_ = 0.05;       // start check, grasp_zero fk: vertical part (box resting on the palms)
     // Command monitor (coordinator safety layer): an NMPC command outside these limits is not
     // sent; the robots hold (no walking, hands at the last good command).
     bool cmdMonOn_ = true;
@@ -95,11 +95,13 @@ public:
     int graspMonitorCycles() const { return graspMonCycles_; }
     // The start check (at the zeroing): how far a palm may be from its NOMINAL grasp. With grasp_zero: fk
     // the NMPC uses the measured grasp, so this only catches gross mistakes (box not on the hands, wrong
-    // mocap calibration, box turned 180 deg): default 8 cm / 20 deg. With command: the monitor's limits.
-    double graspStartPosM() const { return graspStartPosM_ >= 0 ? graspStartPosM_ : (graspZero_ == "fk" ? 0.08 : graspMonPosM_); }
+    // mocap calibration, box turned 180 deg ~ 50 cm), not placement: default 15 cm / 20 deg (hardware
+    // 2026-12-11: 9.3 cm / 13 deg; sim with that placement stable). With command: the monitor's limits.
+    double graspStartPosM() const { return graspStartPosM_ >= 0 ? graspStartPosM_ : (graspZero_ == "fk" ? 0.15 : graspMonPosM_); }
     double graspStartRotDeg() const { return graspStartRotDeg_ >= 0 ? graspStartRotDeg_ : graspMonRotDeg_; }
     // ... and, with grasp_zero fk, its vertical part (payload frame z): the box must rest on the palms
-    // (the robots' distance varies by several cm, the palm height does not): default 3 cm.
+    // (the robots' distance varies by several cm, the palm height much less; on hardware the box sits
+    // ~3 cm lower on the rubber palms than in sim): default 5 cm.
     double graspStartZM() const { return graspStartZM_; }
     bool commandMonitorOn() const { return cmdMonOn_; }
     double commandStepM() const { return cmdStepM_; }

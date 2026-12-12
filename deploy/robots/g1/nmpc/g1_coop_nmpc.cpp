@@ -615,22 +615,50 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
 
 // Shadow mode (--shadow): from RUN on, every robot gets "hold" (no walking, hands at the pose of the
 // zeroed grasp) whatever the coordinator computes; the computed commands only go to the log.
+// The hold pose is taken at the start (RB + A) from the hands then commanded, so it is never empty,
+// whatever happens after (2026-12-11: a refused start sent an all-zero pose and snapped a wrist).
 static bool g_shadow = false;
 static coopCommandIPC g_shadowHands[2];
+static bool g_shadowHandsSet = false;
+
+// Every command, whatever its source, is checked here before it goes to a robot: all numbers finite,
+// hand rotations unit quaternions, positions within 1 m. A bad one is NOT sent (g1_ctrl then stands
+// still and holds the hands after its command timeout) and stops the coordinator's run; g1_ctrl
+// checks the same again on its side.
+static bool g_badCommand = false;
+
+static const char* commandProblemBasic(const coopCommandIPC& c)
+{
+    for (int i = 0; i < 3; i++)
+        if (!std::isfinite(c.vel[i])) return "walking command not finite";
+    for (int i = 0; i < 6; i++)
+        if (!std::isfinite(c.hand_pos[i]) || std::fabs(c.hand_pos[i]) > 1.0) return "hand position not finite or > 1 m";
+    for (int h = 0; h < 2; h++) {
+        double n2 = 0.0;
+        for (int i = 0; i < 4; i++) n2 += c.hand_quat[4 * h + i] * c.hand_quat[4 * h + i];
+        if (!std::isfinite(n2) || std::fabs(std::sqrt(n2) - 1.0) > 0.01) return "hand rotation not a unit quaternion";
+    }
+    return nullptr;
+}
 
 static void publish(int r, int phase, const double vel[3], const coopCommandIPC& hands)
 {
-    if (g_shadow && (phase == COOP_PHASE_RUN || phase == COOP_PHASE_DONE)) {
-        coopCommandIPC cmd = g_shadowHands[r];
-        cmd.phase = phase;
-        for (int i = 0; i < 3; i++) cmd.vel[i] = 0.0;
-        cmd.stamp = ipc_coop_nmpc::coopNow();
-        ipc_coop_nmpc::writeCommand(r, cmd);
-        return;
-    }
     coopCommandIPC cmd = hands;
-    cmd.phase = phase;
     for (int i = 0; i < 3; i++) cmd.vel[i] = vel[i];
+    if (g_shadow && (phase == COOP_PHASE_RUN || phase == COOP_PHASE_DONE)) {
+        if (g_shadowHandsSet) cmd = g_shadowHands[r];   // else: the hands given (the approach command)
+        for (int i = 0; i < 3; i++) cmd.vel[i] = 0.0;
+    }
+    if (phase != COOP_PHASE_WAIT) {                       // WAIT: g1_ctrl ignores the hands
+        if (const char* bad = commandProblemBasic(cmd)) {
+            if (!g_badCommand)
+                std::printf("[coop] BUG: invalid command for robot %c (%s): NOT sent; stopping (the robot stands "
+                            "still and holds its hands)\n", 'A' + r, bad);
+            g_badCommand = true;
+            return;
+        }
+    }
+    cmd.phase = phase;
     cmd.stamp = ipc_coop_nmpc::coopNow();
     ipc_coop_nmpc::writeCommand(r, cmd);
 }
@@ -896,6 +924,10 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
 
     while (!g_stop) {
         const double now = ipc_coop_nmpc::coopNow();
+        if (g_badCommand && stage != DONE) {   // an invalid command was about to be sent (publish): stop
+            std::printf("[coop] stopping after an invalid command (a bug): the robots stand still and hold\n");
+            setStage(DONE);
+        }
 
         // 1. Who is in CoopNMPC (fresh status)? Did someone press start?
         bool in[2];
@@ -977,6 +1009,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     ipc_sim_multi_g1::writeRequest(req);
                     std::printf("[coop] start: stand released, box on the palms, zeroing the grasp\n");
                 }
+                g_shadowHands[0] = hands[0];      // shadow: hold the hands as commanded now (never empty)
+                g_shadowHands[1] = hands[1];
+                g_shadowHandsSet = true;
                 setStage(GRASP);
             } else if (go && now >= nextPrint) {
                 std::printf("[coop] start pressed: %s\n", now - stageStart < approachMinS ? "hands still settling"

@@ -220,6 +220,7 @@ private:
     std::atomic<bool> coop_go_pressed_{false};  // set by the FSM thread, read by the policy thread
     double coop_next_attach_try_ = 0.0;      // retry attaching once per second
     double coop_stale_since_ = -1.0;         // when the command went stale (-1 = fresh)
+    double coop_bad_cmd_print_ = -1e9;       // last "invalid command" message (printed at most once a second)
     int coop_last_phase_ = -1;               // for log messages on phase changes
     bool coop_was_fresh_ = false;
     void coop_enter();     // policy thread not running yet

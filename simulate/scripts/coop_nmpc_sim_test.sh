@@ -122,11 +122,17 @@ sleep 5
 "$INPUT" press up;     sleep 4     # carry pose (the policy's up preset), no NMPC: palms under the box
 "$INPUT" press RB+X;   sleep 4     # CoopNMPC: the hands stay; the coordinator holds the carry pose
 "$INPUT" press RB+A                # start: stand released, tape stuck, zeroing, then the NMPC for TSIM s
-# Wait until the coordinator has finished the run (its summary line), at most TSIM + 40 s.
+# Safety tests (coop_safety_tests.sh): shell lines run during the run (from the start on) and after it.
+[ -n "$COOP_TEST_DURING" ] && ( source "$COOP_TEST_DURING" ) &
+# Wait until the coordinator has finished the run (its summary line), refused the start, or exited,
+# at most TSIM + 40 s.
 for ((i = 0; i < (TSIM + 40) * 2; i++)); do
     grep -q "^Solved" "$OUT/coordinator.log" && break
+    grep -q "NO START" "$OUT/coordinator.log" && break
+    pgrep -u "$USER" -x g1_coop_nmpc > /dev/null || break
     sleep 0.5
 done
 sleep 2
-grep -E "Solved|final payload|Log:" "$OUT/coordinator.log"
+grep -E "Solved|final payload|Log:|NO START" "$OUT/coordinator.log"
+[ -n "$COOP_TEST_AFTER" ] && source "$COOP_TEST_AFTER"
 echo "Program output in $OUT"

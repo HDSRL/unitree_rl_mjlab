@@ -234,6 +234,18 @@ of the command conversion.
 
 ## Safety behaviour
 
+**Before every hardware session, and after any change to the coordinator, g1_ctrl's CoopNMPC state or
+the hand handling:** `simulate/scripts/coop_safety_tests.sh` (7 sim runs, ~10 min, viewer on; one case:
+`coop_safety_tests.sh NAME`). Cases: start refused (shadow and normal), shadow run then RB + Y with the
+box on, run then RB + Y, coordinator killed mid-run, one robot leaving mid-run, mocap faults. Each must
+show no safety stop, no Passive, no invalid command, valid hand rotations, no hand-target jumps, hands
+held where CoopNMPC started (`simulate/scripts/coop_safety_check.py` reads what the robots received).
+Command checks (2026-12-11, after a refused start in shadow sent an all-zero hand rotation and snapped
+a wrist at 18 rad/s on hardware): the coordinator never sends a command with a non-finite number, a
+hand position beyond 1 m or a non-unit quaternion (it stops instead), and g1_ctrl ignores such a command
+(stands still, hands hold). After a "hands kept" switch g1_ctrl ignores the hand buttons until they are
+released (RB + Y contains Y = hands to default).
+
 Soft faults, decided by the coordinator: both robots **hold** (no walking, hands at the last good
 command); a short glitch resumes, a lasting one stops for good (DONE).
 - **Mocap monitor** (`config/mocap.yaml`, `safety`): per body, a pose is new only when the bridge's

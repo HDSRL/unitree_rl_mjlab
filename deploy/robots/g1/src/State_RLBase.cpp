@@ -580,6 +580,33 @@ void State_RLBase::coop_update()
         coop_last_phase_ = cmd.phase;
     }
 
+    // 3b. Last check before the policy (whatever the coordinator does): every number finite, walking
+    //     within 1 m/s and 1.5 rad/s, hand positions within 1 m of the pelvis, each hand rotation a
+    //     unit quaternion. Else ignore the command: stand still, keep the current hand goal. (2026-12-11:
+    //     an all-zero quaternion from the coordinator snapped a wrist at 18 rad/s on hardware.)
+    {
+        const char* bad = nullptr;
+        for (int i = 0; i < 3 && !bad; i++)
+            if (!std::isfinite(cmd.vel[i]) || std::fabs(cmd.vel[i]) > (i < 2 ? 1.0 : 1.5)) bad = "walking command";
+        for (int i = 0; i < 6 && !bad; i++)
+            if (!std::isfinite(cmd.hand_pos[i]) || std::fabs(cmd.hand_pos[i]) > 1.0) bad = "hand position";
+        for (int h = 0; h < 2 && !bad; h++) {
+            double n2 = 0.0;
+            for (int i = 0; i < 4; i++) n2 += cmd.hand_quat[4 * h + i] * cmd.hand_quat[4 * h + i];
+            if (!std::isfinite(n2) || std::fabs(std::sqrt(n2) - 1.0) > 0.05) bad = "hand rotation (not a unit quaternion)";
+        }
+        if (bad) {
+            env->external_vel = {0.0f, 0.0f, 0.0f};
+            env->external_hand_goal.clear();         // empty: keep the current hand goal
+            env->external_hand_goal_quat.clear();
+            if (now - coop_bad_cmd_print_ > 1.0) {
+                spdlog::error("CoopNMPC: invalid command from the coordinator ({}): ignored, standing still, hands hold", bad);
+                coop_bad_cmd_print_ = now;
+            }
+            return;
+        }
+    }
+
     // 4. Copy the command into env; the observations read it in env->step().
     for (int i = 0; i < 3; i++) {
         env->external_vel[i] = static_cast<float>(cmd.vel[i]);
