@@ -185,9 +185,10 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     P.wduBase = 1.0; P.wduHand = 0.05; P.wduPayload = 0.5;
     P.wT = 10.0;
 
-    // IPOPT
-    P.ipoptMaxIter = 50;
-    P.ipoptTol = 1e-4;
+    // IPOPT: a fixed budget of 4 iterations per solve. The tolerance is set so small that IPOPT
+    // never finishes early, so every solve runs all 4 (constant time, easier to debug).
+    P.ipoptMaxIter = 4;
+    P.ipoptTol = 1e-10;
     return P;
 }
 

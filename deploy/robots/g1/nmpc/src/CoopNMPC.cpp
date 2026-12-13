@@ -73,8 +73,8 @@ CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const 
     opts["ipopt.sb"] = "yes";
     opts["ipopt.max_iter"] = params_.ipoptMaxIter;
     opts["ipopt.tol"] = params_.ipoptTol;
-    opts["ipopt.acceptable_tol"] = 1e-3;
-    opts["ipopt.acceptable_iter"] = 3;
+    opts["ipopt.acceptable_tol"] = 1e-10;   // the early "good enough" exit: unreachable too,
+    opts["ipopt.acceptable_iter"] = 1000;   // so it never cuts the 4 iterations short
     // Warm start: stay close to the shifted previous primal-dual solution.
     opts["ipopt.warm_start_init_point"] = "yes";
     opts["ipopt.mu_init"] = 1e-4;
@@ -168,8 +168,11 @@ bool CoopNMPC::solve(const double x[COOP_NX], const std::vector<double>& ref, co
     solveMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
     const casadi::Dict stats = solver_.stats();
-    const bool ok = stats.at("success").as_bool();
-    status_ = stats.at("return_status").as_string();
+    status_ = stats.at("return_status").as_string();   // read the status first: ok below uses it
+    // With a fixed 4 iterations IPOPT always stops at max_iter, and CasADi reports that as
+    // success = false. Accept it. Real failures (Infeasible_Problem_Detected, Restoration_Failed,
+    // Invalid_Number_Detected) still count as failed, so the zero command is sent.
+    const bool ok = stats.at("success").as_bool() || status_ == "Maximum_Iterations_Exceeded";
     iterations_ = stats.count("iter_count") ? stats.at("iter_count").as_int() : -1;
 
     // 3. Keep the solution, or the fallback: zero command = stop, predicted states = x.
