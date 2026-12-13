@@ -51,6 +51,32 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-13: two G1s, coop NMPC in SHADOW, box strapped (stage2_hold)
+
+- Logs (copied, gzipped, to `deploy/robots/g1/hw_runs/2026-12-13_shadow_hold/`): coordinator
+  `hw_stage2_hold_shadow_2026-12-13_15-06-15.csv` (30 s RUN, 299 steps) and its terminal output;
+  robots `coop_2026-12-13_15-05-24_a.csv`, `coop_2026-12-13_15-05-29_b.csv` (B trimmed to its
+  first 120 s; it stayed in DONE until 15:20). Branch `Prof_MPC_Claude`, commit c5a46f2.
+  Report: `python scripts/plot_coop_nmpc.py <coordinator csv>`.
+- Setup: both robots in gantries, box strapped to the four palms, mocap recalibrated the same
+  day (`calibration/mocap_2026-12-13/`). `coop_hw_shadow.sh stage2_hold`: the NMPC runs and logs,
+  the robots only hold (zero walking, hands at the pose taken at RB + A).
+- Result: clean. 299/299 solves converged (2-3 IPOPT iterations, median 52 ms, 5 steps over
+  100 ms, max 123 ms); no monitor stop, no SAFETY line; mocap age <= 15 ms, 0 rejected poses;
+  robots and box still to < 3 mm, hands to < 1 mm (hold freeze works). Grasp zeroing: worst palm
+  5.2 cm / 8.6 deg from nominal, policy error 1.1 cm / 3.3 deg. First shadow command within
+  0.3 cm / 0.7 deg of the held palms. Smallest barrier +0.041 (hand-torso).
+- Would-be commands (not sent): robot A wz = -0.18 rad/s the whole run (above the 0.1 dead zone;
+  A is 7 deg off the box heading, B 3 deg); box reference ramps from the taped 0.816 m to the
+  scenario's 0.85 m over 10 s (hands +3.4 cm). In a real run A would turn a few degrees and the
+  box would rise 3.4 cm.
+- First try: only robot A pressed RB + X, so the coordinator stayed in WAIT and ignored RB + A
+  (correct). End of session: L2 + B on robot B at 15:20:06, robot A followed (shared stop).
+- Caveats: in shadow the state never changes, so only the first ~1 s of commands is what a
+  real run would send. Whether the 5 deg common box yaw is real or payload calibration is open.
+- Next: fixed 5 IPOPT iterations per solve (constant timing, debugging), test in sim; then the
+  real hold (step e).
+
 ## 2026-12-09: two G1s, shared stop (first two-robot hardware run)
 
 - Logs: `velocity_2026-12-09_16-39-07_a.csv` (305 s, 12% walking, up to 0.33 m/s) and
