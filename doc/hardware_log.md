@@ -51,6 +51,73 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-13 evening: two G1s, coop NMPC moving the box (stage3_motion), 1 m / 2 m sideways walk: stopped
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-13_hold_and_motion/` (README there), RUN 17:56:19. Plots:
+  `scripts/plot_coop_nmpc.py` (run report) and `scripts/plot_coop_walking.py --from 60` (new: walking
+  diagnostics, coordinator log lined up with both g1_ctrl logs).
+- Setup: as at 17:33 below, the scenario's walk made longer: 1 m to room +x in 12 s, hold 5 s, 2 m back in
+  20 s (reference peaks 0.16 / 0.19 m/s), hold 5 s, home. Sim (same file and layout): clean, box within 1 cm
+  of each goal.
+- Result: lift / roll / pitch as before; during the walk the robots fell behind, robot A started to
+  vibrate in the hold at -1 m, operator stopped both with L2 + B at t = 106.4 s (shared stop: both Passive).
+  - Sideways walking: the NMPC asked for its cap, 0.30 m/s, 40-57 % of the time; the robots averaged
+    0.12-0.13 m/s (sim policy is faster). The box lagged the reference by up to 11 cm.
+  - Turning: the robots did not follow turn commands. Robot B got -0.20 rad/s for the whole 5 s hold at
+    +1 m, gyro -0.005 rad/s; while walking sideways the headings drifted (B +7..+18 deg, A -13 deg; mocap
+    and IMU agree, so real), partly against the command.
+  - With the bases at their cap in the model, the NMPC reached with the arms (cost: box error Qo 40 vs
+    hand posture Qh 5): the box ran 10-15 cm ahead of both bases on the 2 m walk back. Robot A's turn
+    (-13 deg) with its hands on the box swung them ~7 cm sideways in its pelvis frame: hand workspace
+    barrier (h52/h53) down to -0.5 from t = 92.8 s; hand-torso barrier ~0. The command monitor did not
+    trip (palms inside its box).
+  - Oscillation: hand commands at the gait frequency (1.67 Hz) and step-to-step reversals on 31-37 % of
+    steps (sim 5 %, the 0.3 m run 12 %); robot A's arm shake rose to 0.4-0.5 rad/s at the end (robot B ~0.13).
+  - Mocap: box clean (0 rejected, follows the palms). Robot A's torso: 30 poses rejected at room x ~ +1 and
+    -1, heading jumps up to 9.6 deg vs its IMU in the hold at -1 m (robot B ~0.6 deg): adds to the
+    oscillation there.
+  - Solver: 1060/1060 used (4 fixed iterations), median 61 ms, max 134 ms. With fixed iterations, a step
+    with a barrier already violated still sends the unconverged plan; a converged solve would likely have
+    failed and held the robots.
+- Caveats: the sim does not show the slow sideways walking or the missing turn response, so it passed.
+- Next: keep the reference from running ahead of the robots (time-paused reference, or slower segments,
+  or the NMPC's sideways cap at what the robots achieve); a barrier monitor (hold when a measured barrier
+  is < 0); find why the robots do not turn (Velocity-mode turn test, with and without box and gantry);
+  robot A's torso markers at the room's ends. Until then: short walks (+-0.3 m) only.
+
+## 2026-12-13 evening: two G1s, coop NMPC moving the box (stage3_motion), 0.3 m sideways: completed
+
+- Logs: `hw_runs/2026-12-13_hold_and_motion/` RUN 16:44:11 and 17:33:12. Scenario `stage3_motion`
+  (version with 0.3 m): settle, up 3 cm / down 6 cm, roll +-5 deg, pitch +-5 deg, 0.3 m sideways and back,
+  hold; 100 s. Sim (same layout, sim_robots from the 16:21 run): reaches ~2/3 of the lift / roll / pitch
+  amplitudes (hand posture cost), sideways fully.
+- 16:44 (5 box markers): lift / roll / pitch fine. On the sideways walk the box mocap degraded: pose jumps
+  up to 7.5 cm per 0.1 s (palms 2.8 cm), 185 poses rejected, grasp monitor pauses, then NO GOOD MEASUREMENT
+  at 86.8 s: robots stood and held (correct). The noisy box pose went straight into the hand commands:
+  hand command jitter 3-5x the sim's, visible arm vibration while walking.
+- Two markers added low on the box's +x side (7 in all) and `payload_offset` recalibrated
+  (calibration/mocap_2026-12-13, calib_17-22-14: Motive's pivot moved 6.3 cm).
+- 17:33: completed, 999/999 solves, no monitor event. Box mocap clean (0 rejected, within 0.4 cm of the
+  palms while walking), hand command jitter halved (0.22-0.27 cm, sim 0.13), arm shake 0.05-0.08
+  (sim 0.03). Tracking: up / down 0.857 / 0.825 m (sim 0.869 / 0.830), roll +1.6 / -2.2 deg (sim +-3.4),
+  pitch +3.1 / -2.4 deg (sim +-3.6), sideways 29.3 cm of 30. The box sat ~1 cm low throughout: the grasp
+  zeroing again measured the palms ~3 cm above nominal, so it is real geometry, not the calibration.
+- Caveats: the weaker roll may be the policy's ~1 cm tracking error on ~1 cm hand moves (not checked).
+- Next: longer walks (above).
+
+## 2026-12-13 afternoon: two G1s, first real coop NMPC hold, box strapped (stage2_hold)
+
+- Logs: `hw_runs/2026-12-13_hold_and_motion/`, RUN 16:21:14 (30 s). Fixed 4 IPOPT iterations per solve
+  (commit 4a1d3c6; sim 63 ms, safety suite 7/7). Gantries, box strapped.
+- Result: clean. 300/300 solves, median 61 ms, max 78 ms; no monitor event, no SAFETY line; bases moved
+  < 1 cm; smallest barrier +0.029 (hand-torso). Zeroing: grasp 4.6 cm / 5.8 deg from nominal, policy
+  error 1.1 cm / 3.0 deg.
+- The box rose 0.817 -> 0.837 m (goal 0.85) and tilted ~2.4 deg: the measured grasp puts the palms
+  2.4-3.7 cm higher on the box than nominal, and the hand posture cost (Qh 5, each hand to its carry pose
+  in its pelvis frame) trades against the box cost (Qo 40): box error ~ -(mean hand offset)/3 = -1.3 cm;
+  the per-hand differences tilt it. Sim gz_lift_off shows the same law (-1.0 cm for a 3 cm lift).
+- Next: motion tests (above). Later: centre the posture cost on the measured grasp (formulation).
+
 ## 2026-12-13: two G1s, coop NMPC in SHADOW, box strapped (stage2_hold)
 
 - Logs (copied, gzipped, to `deploy/robots/g1/hw_runs/2026-12-13_shadow_hold/`): coordinator

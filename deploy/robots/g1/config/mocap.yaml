@@ -27,6 +27,11 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 #     as on 2026-12-11), average used: heading +-1.2 deg; base 0.785 m, heading +91.5, tilt = IMU.
 #   payload_offset: calib_14-35-10.yaml; box 60.1 x 39.1 cm from the corners, center marker 0.9 cm from
 #     their center; robot A's end at +y (check the A / B labels on the box).
+#   payload_offset again at 17:22 (2 markers added low on the box's +x side, 7 in all: Motive's pivot,
+#     the marker centroid, moved 6.3 cm): calib_17-22-14.yaml (same result at 17:16 and 17:20); box
+#     59.9 x 38.7 cm, center marker 1.1 cm from the corners' center; robot A's end at +y (corner
+#     marker 333127 on the A side, checked). Before the 2 markers:
+# payload_offset: {pos: [-0.0031, 0.0043, -0.2517], rpy_deg: [0.01, 0.12, -92.04]}
 # 2026-12-11 (rigid bodies since re-created: no longer valid):
 # torso_offset_a: {pos: [-0.0104, 0.0048, -0.2730], rpy_deg: [0.12, 1.84, -79.25]}
 # torso_offset_b: {pos: [0.0153, 0.0084, -0.2898], rpy_deg: [-0.23, 3.36, 93.67]}
@@ -46,7 +51,7 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
 torso_offset_a: {pos: [0.0032, -0.0133, -0.2727], rpy_deg: [-0.60, -0.17, 2.32]}
 torso_offset_b: {pos: [0.0138, -0.0179, -0.2891], rpy_deg: [0.06, 2.18, -11.94]}
-payload_offset: {pos: [-0.0031, 0.0043, -0.2517], rpy_deg: [0.01, 0.12, -92.04]}
+payload_offset: {pos: [-0.0630, 0.0062, -0.2318], rpy_deg: [-0.07, 0.08, -92.51]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped
