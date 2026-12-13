@@ -19,7 +19,19 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # (leg FK + IMU tilt), the box on the floor with markers at its corners and its center marker.
 # Results with all checks: calibration/mocap_<date>/calib_<time>.yaml.
 # Recalibrate after moving markers or editing rigid bodies.
-# 2026-12-11:
+# 2026-12-13 (all three rigid bodies re-created in Motive after G1_A's markers were removed; data and
+# checks in calibration/mocap_2026-12-13/):
+#   torso_offset_a: calib_14-23-03.yaml, robot A facing -y; feet agree 1.1 cm / 1.65 deg; base 0.785 m,
+#     heading -91.2 deg, tilt 1.12 deg (IMU 1.00).
+#   torso_offset_b: calib_14-33-09.yaml, robot B facing +y; feet 0.7 cm / 2.37 deg (robot B's legs:
+#     as on 2026-12-11), average used: heading +-1.2 deg; base 0.785 m, heading +91.5, tilt = IMU.
+#   payload_offset: calib_14-35-10.yaml; box 60.1 x 39.1 cm from the corners, center marker 0.9 cm from
+#     their center; robot A's end at +y (check the A / B labels on the box).
+# 2026-12-11 (rigid bodies since re-created: no longer valid):
+# torso_offset_a: {pos: [-0.0104, 0.0048, -0.2730], rpy_deg: [0.12, 1.84, -79.25]}
+# torso_offset_b: {pos: [0.0153, 0.0084, -0.2898], rpy_deg: [-0.23, 3.36, 93.67]}
+# payload_offset: {pos: [0.0002, -0.0009, -0.2520], rpy_deg: [-0.14, -0.09, -86.61]}
+# 2026-12-11 notes:
 #   torso_offset_a: feet typed from the Motive GUI (calibration/mocap_2026-12-11/marks.yaml; data
 #     log/mocap/mocap_2026-12-11_14-22-33.csv, log/deployment/velocity_2026-12-11_14-25-08_a.csv).
 #     The feet disagree by 0.9 cm / 3.0 deg in heading (left -77.8, right -80.8): heading to be
@@ -32,9 +44,9 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
 # torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
 # payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
-torso_offset_a: {pos: [-0.0104, 0.0048, -0.2730], rpy_deg: [0.12, 1.84, -79.25]}
-torso_offset_b: {pos: [0.0153, 0.0084, -0.2898], rpy_deg: [-0.23, 3.36, 93.67]}
-payload_offset: {pos: [0.0002, -0.0009, -0.2520], rpy_deg: [-0.14, -0.09, -86.61]}
+torso_offset_a: {pos: [0.0032, -0.0133, -0.2727], rpy_deg: [-0.60, -0.17, 2.32]}
+torso_offset_b: {pos: [0.0138, -0.0179, -0.2891], rpy_deg: [0.06, 2.18, -11.94]}
+payload_offset: {pos: [-0.0031, 0.0043, -0.2517], rpy_deg: [0.01, 0.12, -92.04]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped

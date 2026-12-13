@@ -222,18 +222,22 @@ def loose_markers(rec, t0, t1):
                     "seen": len(p) / nframes, "steady": near.mean()})
     return out
 
-def nearby_floor_markers(markers, center, radius, floor_max, name):
-    """The steady floor-level markers within radius (horizontal) of center; prints all close ones."""
+def nearby_floor_markers(markers, center, radius, floor_max, name, height=None):
+    """The steady floor-level markers within radius (horizontal) of center; prints all close ones.
+    height: the calibration markers' center height above the floor (floor_markers.yaml); markers more
+    than 1.2 cm from it (e.g. flat stickers lying on the floor) are not used."""
     cand = [m for m in markers if m["p"][2] < floor_max and np.linalg.norm(m["p"][:2] - center[:2]) < radius + 0.5]
     picked = []
     print(f"  floor markers near {name}:")
     for m in sorted(cand, key=lambda m: np.linalg.norm(m["p"][:2] - center[:2])):
         dist = np.linalg.norm(m["p"][:2] - center[:2])
-        ok = dist < radius and m["seen"] > 0.8 and m["steady"] > 0.6
+        right_height = height is None or abs(m["p"][2] - height) < 0.012
+        ok = dist < radius and m["seen"] > 0.8 and m["steady"] > 0.6 and right_height
         if ok:
             picked.append(m["p"])
         print(f"    {np.round(m['p'], 3)}  {100 * dist:.0f} cm away, seen {100 * m['seen']:.0f}%, "
-              f"{100 * m['steady']:.0f}% at its position{'  <- used' if ok else ''}")
+              f"{100 * m['steady']:.0f}% at its position{'' if right_height else ', not at the marker height'}"
+              f"{'  <- used' if ok else ''}")
     if len(picked) != 4:
         raise Skip(f"{name}: {len(picked)} markers qualify (need 4 within {100 * radius:.0f} cm, "
                    f"seen > 80%, > 60% of it within 5 mm of one position)")
@@ -323,25 +327,41 @@ def leg_fk(q):
     fk = {}
     for side in ("left", "right"):
         p_f, R_f = pose(f"{side}_ankle_roll_link")
-        fk[side] = dict(p_ft=R_f.T @ (p_t - p_f), R_ft=R_f.T @ R_t, R_pf=R_f)   # torso in foot; foot in pelvis
+        fk[side] = dict(p_ft=R_f.T @ (p_t - p_f), R_ft=R_f.T @ R_t, R_pf=R_f,    # torso in foot; foot in pelvis
+                        mid=p_f + R_f @ np.array([(TOE_X + HEEL_X) / 2, 0.0, SOLE_Z]))   # sole middle, pelvis frame
     return fk
 
-def label_feet(P, fwd):
-    """4 foot markers -> left/right toe/heel. Toe-heel runs along the facing direction fwd (toe-toe
-    across it); the toe is the front one; the left foot is on the left of fwd."""
+def label_feet(P, fwd, sep, want):
+    """4 foot markers -> candidate labellings {left/right: (toe, heel)}.
+    Pairs from geometry: each toe-heel pair ~ want long, the two feet ~ sep apart (the robot's own FK);
+    not from the offset (after a rigid body is re-created the current offset points anywhere).
+    Which end is the toe: along fwd (the torso's x with the current offset) if that clearly agrees
+    (within 45 deg): one labelling; else both (the robot facing one way or the other)."""
     pairings = [((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2))]
-    along = lambda i, j: abs((P[i] - P[j])[:2] @ fwd) / np.linalg.norm((P[i] - P[j])[:2])
-    pairs = max(pairings, key=lambda pr: along(*pr[0]) + along(*pr[1]))
-    left_dir = np.array([-fwd[1], fwd[0]])
-    feet = []
-    for i, j in pairs:
-        ang = np.degrees(np.arccos(np.clip(along(i, j), 0, 1)))
-        if ang > 45:
-            raise Skip(f"a foot's markers point {ang:.0f} deg away from the robot's facing direction")
-        toe, heel = (P[i], P[j]) if (P[i] - P[j])[:2] @ fwd > 0 else (P[j], P[i])
-        feet.append((((toe + heel) / 2)[:2] @ left_dir, toe, heel))
-    feet.sort(key=lambda f: f[0])                # smaller "left" coordinate: the right foot
-    return {"right": feet[0][1:], "left": feet[1][1:]}
+    dist = lambda a, b: np.linalg.norm((a - b)[:2])
+    def misfit(pr):
+        (i, j), (k, l) = pr
+        return abs(dist(P[i], P[j]) - want) + abs(dist(P[k], P[l]) - want) + abs(dist((P[i] + P[j]) / 2, (P[k] + P[l]) / 2) - sep)
+    pairs = min(pairings, key=misfit)
+    u = (P[pairs[0][1]] - P[pairs[0][0]])[:2]
+    u /= np.linalg.norm(u)
+    c = u @ fwd
+    dirs = [np.sign(c) * u] if abs(c) >= np.cos(np.radians(45)) else [u, -u]
+    out = []
+    for t in dirs:                               # t: the robot's facing direction (toe side)
+        left_dir = np.array([-t[1], t[0]])
+        feet = []
+        for i, j in pairs:
+            toe, heel = (P[i], P[j]) if (P[i] - P[j])[:2] @ t > 0 else (P[j], P[i])
+            feet.append((((toe + heel) / 2)[:2] @ left_dir, toe, heel))
+        feet.sort(key=lambda f: f[0])            # smaller "left" coordinate: the right foot
+        out.append((t, {"right": feet[0][1:], "left": feet[1][1:]}))
+    return out
+
+def room_direction(v):
+    """'+x', '-y', ... : the room axis closest to the horizontal direction v."""
+    a = np.degrees(np.arctan2(v[1], v[0]))
+    return min((("+x", 0), ("+y", 90), ("-x", 180), ("-x", -180), ("-y", -90)), key=lambda c: abs(a - c[1]))[0]
 
 def calibrate_robot(rec, name, t0, t1, markers, cfg):
     letter, key = ROBOTS[name], f"torso_offset_{ROBOTS[name]}"
@@ -351,15 +371,39 @@ def calibrate_robot(rec, name, t0, t1, markers, cfg):
     rows = d[(d.t_wall >= w0) & (d.t_wall <= w1)]
     pB, RB, info = body_pose(rec, name, w0, w1)
     print(f"  log {os.path.basename(log)}, standing still {w1 - w0:.0f} s; {name}: {info}")
-    # facing direction: the torso's x axis with the current offset (right within +-45 deg is enough)
-    fwd = (RB * current_offset(key)[1]).apply([1.0, 0.0, 0.0])[:2]
-    fwd /= np.linalg.norm(fwd)
-    feet = label_feet(nearby_floor_markers(markers, pB, cfg["search_radius_m"], 0.10, name), fwd)
     q = rows[[f"joint_pos_{n}" for n in range(27)]].median().to_numpy()
     R_imu = mean_rot(rows[["imu_quat_x", "imu_quat_y", "imu_quat_z", "imu_quat_w"]].to_numpy()).as_matrix()
     R_tilt = Rot.from_euler("z", -np.arctan2(R_imu[1, 0], R_imu[0, 0])).as_matrix() @ R_imu   # IMU yaw drifts: drop it
     fk = leg_fk(q)
     want = TOE_X - HEEL_X + 2 * edge
+    sep = np.linalg.norm((fk["left"]["mid"] - fk["right"]["mid"])[:2])       # the feet's distance, from the legs
+    # facing hint: the torso's x axis with the current offset (only used if it clearly agrees)
+    fwd = (RB * current_offset(key)[1]).apply([1.0, 0.0, 0.0])[:2]
+    fwd /= np.linalg.norm(fwd)
+    cands = label_feet(nearby_floor_markers(markers, pB, cfg["search_radius_m"], 0.10, name, height), fwd, sep, want)
+    if len(cands) == 1:
+        return solve_robot(cands[0][1], key, log, R_tilt, fk, want, height, RB, pB)
+    # The current offset does not tell which way the robot faces (rigid body re-created?): ask.
+    print(f"  {name}: its current offset does not say which way it faces (rigid body re-created?).")
+    for k, (t, feet) in enumerate(cands):
+        print(f"\n  option {k + 1}: {name} faces {room_direction(t)} (heading {np.degrees(np.arctan2(t[1], t[0])):+.0f} deg in the room)")
+        solve_robot(feet, key, log, R_tilt, fk, want, height, RB, pB)
+    try:
+        answer = input(f"\n  Which way does {name} face really: option 1 ({room_direction(cands[0][0])}) or 2 "
+                       f"({room_direction(cands[1][0])})? Enter 1, 2 or the direction (nothing: skip): ").strip()
+    except EOFError:
+        answer = ""
+    for k, (t, _) in enumerate(cands):           # the direction itself, e.g. "+y", also works
+        if answer == room_direction(t):
+            answer = str(k + 1)
+    if answer not in ("1", "2"):
+        raise Skip("facing not given: not calibrated")
+    print(f"  -> option {answer}")
+    return solve_robot(cands[int(answer) - 1][1], key, log, R_tilt, fk, want, height, RB, pB)
+
+def solve_robot(feet, key, log, R_tilt, fk, want, height, RB, pB):
+    """torso_link from each foot (heading and position from its markers, tilt from the IMU, leg FK),
+    then the offset from the rigid body; prints each foot and returns (results, t, R) of the average."""
     res = {"log": os.path.basename(log), "imu_tilt_deg": round(float(np.degrees(np.arccos(np.clip(R_tilt[2, 2], -1, 1)))), 2)}
     torso = {}
     for side in ("left", "right"):
@@ -386,6 +430,8 @@ def calibrate_robot(rec, name, t0, t1, markers, cfg):
     dp, da = 100 * np.linalg.norm(pl - pr), np.degrees(Rot.from_matrix(Rl.T @ Rr).magnitude())
     t, R = offset(RB, pB, mean_rot(Rot.from_matrix(np.stack([Rl, Rr])).as_quat()).as_matrix(), (pl + pr) / 2)
     res.update(feet_apart_cm=round(dp, 2), feet_apart_deg=round(da, 2), usable=bool(dp <= 2 and da <= 2), offset=yaml_line(key, t, R))
+    print(f"  left vs right foot: {dp:.1f} cm, {da:.2f} deg -> "
+          f"{'AGREE: usable' if res['usable'] else 'DISAGREE (> 2 cm or 2 deg): not usable, re-place the markers'}")
     return res, t, R
 
 # ============================================================================================
@@ -398,7 +444,7 @@ def calibrate_payload(rec, t0, t1, markers, cfg):
     edge, height = cfg["marker_offset_mm"]["edge"] / 1000, cfg["marker_offset_mm"]["height"] / 1000
     pB, RB, info = body_pose(rec, "Payload", t0, t1)
     print(f"  Payload: {info}")
-    C = nearby_floor_markers(markers, pB, cfg["payload_search_radius_m"], 0.10, "Payload")
+    C = nearby_floor_markers(markers, pB, cfg["payload_search_radius_m"], 0.10, "Payload", height)
     # long sides: of the 3 ways to split 4 corners into 2 pairs, the 2 corners of a short end are
     # closest; the ends' midpoints give the long axis. B's end: along +x of the current offset
     # (the Payload rigid body's own frame decides, so A/B stay as the last calibration had them).
@@ -484,9 +530,6 @@ def main():
         dp, da = versus_current(res["offset"].split(":")[0], t, R)
         res.update(vs_mocap_yaml_cm=round(dp, 1), vs_mocap_yaml_deg=round(da, 1))
         results[name] = res
-        if name != "Payload":
-            print(f"  left vs right foot: {res['feet_apart_cm']:.1f} cm, {res['feet_apart_deg']:.2f} deg -> "
-                  f"{'AGREE: usable' if res['usable'] else 'DISAGREE (> 2 cm or 2 deg): not usable, re-place the markers'}")
         print(f"  differs from config/mocap.yaml by {dp:.1f} cm, {da:.1f} deg")
         if res["usable"]:
             lines.append(res["offset"])

@@ -1,0 +1,33 @@
+recording: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/mocap/natnet_2026-12-13_14-35-10.csv
+settings:
+  marker_offset_mm:
+    edge: 13.0
+    height: 20.0
+  search_radius_m: 0.45
+  payload_search_radius_m: 0.6
+  record_seconds: 20
+results:
+  G1_A:
+    not_calibrated: 'G1_A: 0 markers qualify (need 4 within 45 cm, seen > 80%, > 60%
+      of it within 5 mm of one position)'
+  G1_B:
+    not_calibrated: 'G1_B: 0 markers qualify (need 4 within 45 cm, seen > 80%, > 60%
+      of it within 5 mm of one position)'
+  Payload:
+    center_from: center marker
+    center_marker_vs_corners_cm: 0.89
+    length_cm: 60.1
+    width_cm: 39.1
+    diagonals_cm: 0.67
+    rigid_body_tilt_deg: 0.1
+    a_end:
+    - 0.484
+    - 0.483
+    b_end:
+    - 0.467
+    - -0.119
+    usable: true
+    offset: 'payload_offset: {pos: [-0.0031, 0.0043, -0.2517], rpy_deg: [0.01, 0.12,
+      -92.04]}'
+    vs_mocap_yaml_cm: 0.6
+    vs_mocap_yaml_deg: 5.4

@@ -1,0 +1,34 @@
+recording: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/mocap/natnet_2026-12-13_14-23-03.csv
+settings:
+  marker_offset_mm:
+    edge: 13.0
+    height: 20.0
+  search_radius_m: 0.45
+  payload_search_radius_m: 0.6
+  record_seconds: 20
+results:
+  G1_A:
+    log: velocity_2026-12-13_14-13-32_a.csv
+    imu_tilt_deg: 1.12
+    left:
+      marker_spacing_cm: 23.4
+      sole_tilt_deg: 1.96
+      offset: 'torso_offset_a: {pos: [0.0085, -0.0125, -0.2726], rpy_deg: [-0.61,
+        -0.15, 3.14]}'
+    right:
+      marker_spacing_cm: 23.4
+      sole_tilt_deg: 0.47
+      offset: 'torso_offset_a: {pos: [-0.0022, -0.0141, -0.2727], rpy_deg: [-0.59,
+        -0.19, 1.50]}'
+    feet_apart_cm: 1.08
+    feet_apart_deg: 1.65
+    usable: true
+    offset: 'torso_offset_a: {pos: [0.0032, -0.0133, -0.2727], rpy_deg: [-0.60, -0.17,
+      2.32]}'
+    vs_mocap_yaml_cm: 2.3
+    vs_mocap_yaml_deg: 81.6
+  G1_B:
+    not_calibrated: 'G1_B: 0 markers qualify (need 4 within 45 cm, seen > 80%, > 60%
+      of it within 5 mm of one position)'
+  Payload:
+    not_calibrated: 'Payload: tracked in only 0 frames (need 2 s)'
