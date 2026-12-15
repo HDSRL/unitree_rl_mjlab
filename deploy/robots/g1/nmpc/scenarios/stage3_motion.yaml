@@ -15,6 +15,8 @@ sim_start: [-0.289, 0.211, -87.43]
 sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
 sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
 tsim: 130
+sim_box: {mass: 2.0}        # sim only: box mass [kg] (default 1.5, the lab box); size and friction stay default
+grasp_monitor: {start_z_m: 0.1}   # heavier box: allow a palm up to 10 cm vertically from its nominal grasp at the start (default 5 cm)
 waypoints:
   - [0.0, 0.0, 0.85,  0,  0, 0,  6]   # settle at the hold height
   - [0.0, 0.0, 0.90,  0,  0, 0,  6]   # up 5 cm

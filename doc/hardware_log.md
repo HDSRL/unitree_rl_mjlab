@@ -51,6 +51,34 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-15 afternoon: heavier box (vibration gone), L-shaped walk, walk-turn-walk: all completed
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-15_afternoon_heavy_L_turn/` (README there). Solver back to
+  wduHand 0.05 (regenerated; same results as the 12-11 solver within 2e-5 over a 34 s ideal run).
+- Heavier box, `stage3_motion` (17:45): first try refused (NO START, robot A's palm 5.2 cm vertically from
+  its nominal grasp: the heavier box sits lower on its rubber palms, arm sag up 0.3-0.5 cm), start limit
+  relaxed to 10 cm (`grasp_monitor: {start_z_m: 0.1}`). Then the full 130 s, no monitor event. Arm shake in
+  the holds 0.05-0.10 rad/s (16:12 with 1.5 kg: 0.33-0.45), hand command reversals 5-31 % (59-74 %),
+  box rock ratio (mocap tilt / palm tilt) 0.5-0.7 (1.3): the heavier box sits firmly and the box-pitch
+  loop stays stable, which supports the rocking explanation of the morning entry. Lift / roll / pitch
+  ~2/3 of the reference as before. Walking (1 m / 2 m at 0.16-0.19 m/s) still outran the robots: command
+  at the 0.30 cap 45-66 %, box 16.5 cm ahead, workspace barrier touched 0, headings drifted up to 25-30 deg.
+- `stage4_L` (new): 3 m to room +x then 2 m to room -y (18:07): stopped safely at 54.5 s, mocap lost G1_A
+  at room (+1.46, +1.7) (outside the cameras' coverage, the far +x/+y corner). Shortened to 2 m in 50 s and
+  1 m in 40 s (peaks 0.075 / 0.047 m/s), start at room x ~ -1.4 (18:19): completed, box within 1.7 cm of the
+  goal, commands never at a cap (max sideways 0.26, fore-aft 0.16), box <= 1.9 cm ahead of the bases,
+  headings within 7 deg, arm shake <= 0.08, workspace barrier >= 0.80. Robot B walked backward with the
+  box without trouble. Slow walking removes the walking problem of 12-13.
+- `stage5_turn` (new): 2 m to room +x, turn the formation -90 deg about the box center in 20 s, 1 m sideways
+  in the new orientation (18:33): completed 135 s, no monitor event; box yaw lagged the reference by up to
+  10 deg in the turn and ended within 1 deg; robots 1.06-1.11 m apart throughout; final box within 2 cm.
+- Finding, turning: the NMPC commanded 0.41-0.45 rad/s in the turn (sim needed 0.27) and the robots turned
+  at 0.21-0.29 rad/s (gyro). On 12-13 / 12-15 morning, 0.1-0.2 rad/s produced almost no turn. So the real
+  robots' turn dead zone is ~0.2 rad/s (not the policy's 0.1), and above it they turn at about half the
+  command; small heading corrections never get through, which explains the heading drift of the long walks.
+- Next: keep walking references slow (<= ~0.1 m/s peak) or make the reference wait for the robots;
+  mocap coverage at the room's far corners; firm grasp on robot A's side (or `payload_estimate: palms`).
+
 ## 2026-12-15: two G1s, stage3_motion after the camera upgrade: OPEN ISSUE, robot A's hands vibrate
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-15_motion_vibration/` (README there), RUN 16:12:31 and 16:39:24.
