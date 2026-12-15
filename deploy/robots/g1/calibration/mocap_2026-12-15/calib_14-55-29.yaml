@@ -1,0 +1,51 @@
+recording: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/mocap/natnet_2026-12-15_14-55-29.csv
+settings:
+  marker_offset_mm:
+    edge: 13.0
+    height: 20.0
+  search_radius_m: 0.45
+  payload_search_radius_m: 0.6
+  record_seconds: 20
+results:
+  G1_A:
+    log: velocity_2026-12-15_14-48-29_a.csv
+    imu_tilt_deg: 1.33
+    left:
+      marker_spacing_cm: 23.3
+      sole_tilt_deg: 2.24
+      offset: 'torso_offset_a: {pos: [0.0098, 0.0193, -0.2751], rpy_deg: [0.07, -1.84,
+        97.69]}'
+    right:
+      marker_spacing_cm: 23.6
+      sole_tilt_deg: 0.77
+      offset: 'torso_offset_a: {pos: [0.0110, 0.0130, -0.2728], rpy_deg: [0.19, -1.89,
+        95.12]}'
+    feet_apart_cm: 0.68
+    feet_apart_deg: 2.57
+    usable: false
+    offset: 'torso_offset_a: {pos: [0.0104, 0.0161, -0.2740], rpy_deg: [0.13, -1.87,
+      96.40]}'
+    vs_mocap_yaml_cm: 3.0
+    vs_mocap_yaml_deg: 94.1
+  G1_B:
+    log: velocity_2026-12-15_14-48-58_b.csv
+    imu_tilt_deg: 1.52
+    left:
+      marker_spacing_cm: 23.3
+      sole_tilt_deg: 2.08
+      offset: 'torso_offset_b: {pos: [0.0272, -0.0029, -0.2934], rpy_deg: [-0.78,
+        0.45, 41.32]}'
+    right:
+      marker_spacing_cm: 23.3
+      sole_tilt_deg: 3.22
+      offset: 'torso_offset_b: {pos: [0.0299, 0.0050, -0.2894], rpy_deg: [-0.74, 0.38,
+        38.40]}'
+    feet_apart_cm: 0.92
+    feet_apart_deg: 2.92
+    usable: false
+    offset: 'torso_offset_b: {pos: [0.0285, 0.0010, -0.2914], rpy_deg: [-0.76, 0.42,
+      39.86]}'
+    vs_mocap_yaml_cm: 2.4
+    vs_mocap_yaml_deg: 51.9
+  Payload:
+    not_calibrated: 'Payload: tracked in only 0 frames (need 2 s)'

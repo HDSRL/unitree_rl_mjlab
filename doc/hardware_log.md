@@ -51,6 +51,37 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-15: two G1s, stage3_motion after the camera upgrade: OPEN ISSUE, robot A's hands vibrate
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-15_motion_vibration/` (README there), RUN 16:12:31 and 16:39:24.
+- Setup: 9 mocap cameras, Motive recalibrated, rigid bodies re-created (markers removed by a labmate),
+  all three offsets recalibrated (`calibration/mocap_2026-12-15/`: both robots' feet 2.6-2.9 deg apart,
+  averages used; box corners 9 mm apart in height, so the new ground plane may be ~1 deg off level).
+  `stage3_motion` made bigger: up 5 / down 10 cm, roll +-15 deg, pitch +-15 deg; walk 1 m / 2 m / home.
+  Sim (same file and layout): clean, ~2/3 of the lift / roll / pitch, walk within 1 cm, hand command
+  reversals ~3 %.
+- Mocap is fixed: 0 poses rejected, oldest pose 16 ms, robot A's heading vs its IMU 0.4-1.0 deg RMS
+  (12-13: 30 rejected, up to 2.4 deg).
+- 16:12 (wduHand 0.05): lift / roll fine. From the pitch on, the hand commands flip direction every
+  0.1 s step (5.0 Hz, half the NMPC rate) and the arms follow at 5 Hz: reversals 12 % in pitch, 59-74 %
+  in the holds after walking (sim 0 %), hand command steps 1.5-2.2 cm; arm shake up to 0.45 (A) /
+  0.41 (B) rad/s. Walking as on 12-13: sideways command at the 0.30 cap 58 % of the walk back, box 10 cm
+  ahead of the bases, robot A's workspace barrier -0.13. L2 + B at 109.4 s.
+- 16:39, test: hand input-rate weight wduHand 0.05 -> 0.5 (regenerated solver). Worse: from 16 s
+  (lowering) robot A's hand height commands alternated 0.82 <-> 0.91 m while robot B's stayed steady
+  (0.3-0.5 cm steps, no barrier active); the box pitch swung 0 <-> +10 deg. Command monitor refused an
+  8.4 cm palm step at 19.3 s, L2 + B. Reverted (solver and parameter back to 0.05).
+- Finding: both robots' hands follow their commands within a step (change ratio 0.99-1.11), so the
+  hands are not slow. But the box tilts more than the palms move it: mocap box pitch swing / pitch from
+  the palms = 0.95 when calm, 1.4-1.6 while oscillating. The box rocks in the straps on robot A's rubber
+  dummy palms and pivots about robot B's end (Dex grippers hold it firmly); the NMPC (rigid grasp model)
+  sees the exaggerated tilt and corrects too hard: a loop gain > 1 through robot A's hands. A higher
+  input-rate weight adds inertia to that loop and made it unstable earlier.
+- Next: `payload_estimate: palms` (box pose from the four palms, rigid by construction, so the strap
+  rocking stays out of the feedback; box mocap and grasp monitor still watch the real box), sim, then
+  hardware ending before the walk. Walking still needs the reference not to outrun the robots
+  (2026-12-13 entry).
+
 ## 2026-12-13 evening: two G1s, coop NMPC moving the box (stage3_motion), 1 m / 2 m sideways walk: stopped
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-13_hold_and_motion/` (README there), RUN 17:56:19. Plots:

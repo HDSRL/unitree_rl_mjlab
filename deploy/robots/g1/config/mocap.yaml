@@ -19,8 +19,22 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # (leg FK + IMU tilt), the box on the floor with markers at its corners and its center marker.
 # Results with all checks: calibration/mocap_<date>/calib_<time>.yaml.
 # Recalibrate after moving markers or editing rigid bodies.
-# 2026-12-13 (all three rigid bodies re-created in Motive after G1_A's markers were removed; data and
-# checks in calibration/mocap_2026-12-13/):
+# 2026-12-15 (9 cameras, Motive recalibrated; all three rigid bodies re-created after markers were
+# removed: ids Payload 98, G1_B 99, G1_A 100; data and checks in calibration/mocap_2026-12-15/):
+#   torso_offset_a: calib_14-55-29.yaml, robot A facing -y; feet 0.7 cm / 2.57 deg apart (a right-foot
+#     marker ~4 mm off), average of both feet used: heading +-1.3 deg; base 0.784 m, heading -84.4 deg.
+#   torso_offset_b: calib_14-55-29.yaml, robot B facing +y; feet 0.9 cm / 2.92 deg apart (robot B's right
+#     sole reads ~3 deg tilted, as on 2026-12-11 and -13), average used: heading +-1.5 deg; base 0.780 m,
+#     heading +94.1 deg.
+#   payload_offset: calib_15-04-37.yaml; box 59.6 x 38.8 cm from the corners, diagonals 0.2 cm, center
+#     marker 0.9 cm from their center; robot A's end at +y. Corner markers 9 mm apart in height
+#     (12-13: 2 mm): Motive's new ground plane may be ~1 deg off level.
+# 2026-12-13 (rigid bodies since re-created: no longer valid):
+# torso_offset_a: {pos: [0.0032, -0.0133, -0.2727], rpy_deg: [-0.60, -0.17, 2.32]}
+# torso_offset_b: {pos: [0.0138, -0.0179, -0.2891], rpy_deg: [0.06, 2.18, -11.94]}
+# payload_offset: {pos: [-0.0630, 0.0062, -0.2318], rpy_deg: [-0.07, 0.08, -92.51]}
+# 2026-12-13 notes (all three rigid bodies re-created in Motive after G1_A's markers were removed; data
+# and checks in calibration/mocap_2026-12-13/):
 #   torso_offset_a: calib_14-23-03.yaml, robot A facing -y; feet agree 1.1 cm / 1.65 deg; base 0.785 m,
 #     heading -91.2 deg, tilt 1.12 deg (IMU 1.00).
 #   torso_offset_b: calib_14-33-09.yaml, robot B facing +y; feet 0.7 cm / 2.37 deg (robot B's legs:
@@ -49,9 +63,9 @@ bodies: {robot_a: 0, robot_b: 1, payload: 2}
 # torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
 # torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
 # payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
-torso_offset_a: {pos: [0.0032, -0.0133, -0.2727], rpy_deg: [-0.60, -0.17, 2.32]}
-torso_offset_b: {pos: [0.0138, -0.0179, -0.2891], rpy_deg: [0.06, 2.18, -11.94]}
-payload_offset: {pos: [-0.0630, 0.0062, -0.2318], rpy_deg: [-0.07, 0.08, -92.51]}
+torso_offset_a: {pos: [0.0104, 0.0161, -0.2740], rpy_deg: [0.13, -1.87, 96.40]}
+torso_offset_b: {pos: [0.0285, 0.0010, -0.2914], rpy_deg: [-0.76, 0.42, 39.86]}
+payload_offset: {pos: [-0.0604, 0.0002, -0.2401], rpy_deg: [0.27, 0.33, -90.42]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped
