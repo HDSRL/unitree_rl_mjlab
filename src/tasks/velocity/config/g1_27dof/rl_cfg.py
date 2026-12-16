@@ -88,7 +88,7 @@ def unitree_g1_27dof_hands_v27_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.resume = True
   cfg.load_run = "2026-11-27_22-48-34"
   cfg.load_checkpoint = "model_30000.pt"
-  cfg.max_iterations = 5001
+  cfg.max_iterations = 10001   # ~4.4 h; compare model_35000 and model_40000
   return cfg
 
 def unitree_g1_27dof_hands_v26_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:

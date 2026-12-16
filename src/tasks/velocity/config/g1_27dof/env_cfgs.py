@@ -584,25 +584,13 @@ def unitree_g1_27dof_hands_v27_flat_env_cfg(play: bool = False) -> ManagerBasedR
   for name in ("pose", "pose_arms"):
     cfg.rewards[name].params["walking_threshold"] = 0.03
 
-  # 3. Hand mass: robot B has the 3-finger hands (~0.5 kg more per hand, from the
-  #    2026-12-08 arm torques), robot A the dummy palms. A point mass added to each
-  #    wrist_yaw_link, drawn once per robot: 0 kg (dummy) to 0.6 kg (3-finger).
-  #    Fixed per robot, not the random loads and pulls of v2.6, which hurt its gait.
-  cfg.events["hand_mass"] = EventTermCfg(
-    mode="startup",
-    func=dr.body_mass,
-    params={
-      "asset_cfg": SceneEntityCfg("robot", body_names=("left_wrist_yaw_link", "right_wrist_yaw_link")),
-      "ranges": (0.0, 0.6),
-      "operation": "add",
-      "shared_random": True,   # same added mass on both hands of one robot
-    },
-  )
+  # No hand mass or loads: only the base-tracking rewards change, so any change in the
+  # gait comes from them (v2.6 changed four things at once and the cause stayed unknown).
 
   if play:
     return cfg
 
-  # 4. Resuming restarts the env step counter at 0, so the normal stage list would start
+  # 3. Resuming restarts the env step counter at 0, so the normal stage list would start
   #    again at stage A (standing only). Use only the final stage, with fewer robots
   #    standing (30% -> 15%) so more samples are walking commands.
   cfg.curriculum["hand_stages"].params["stages"] = [
