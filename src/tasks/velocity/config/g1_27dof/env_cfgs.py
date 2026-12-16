@@ -557,7 +557,59 @@ def unitree_g1_27dof_hands_v21_flat_env_cfg(play: bool = False) -> ManagerBasedR
   # # the stage curriculum and apply the style penalties at full strength.
   # cfg.curriculum["hand_stages"].params["stages"] = HAND_STAGES_FINAL_ONLY
   # cfg.curriculum["penalty_scale"].params["initial_scale"] = 1.0
-  
+
+  return cfg
+
+
+def unitree_g1_27dof_hands_v27_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """v2.7: v2.5 fine-tuned for base tracking at NMPC speeds (resume from v2.5 model_30000).
+
+  Hardware 12-13 / 12-15: sideways ~40% of the command, turning dead zone ~0.2 rad/s.
+  Cause: the velocity kernels (std 0.5 m/s, 0.71 rad/s) are almost flat at the NMPC's
+  0.05-0.3 m/s: 0.18 m/s too slow still pays 88% of the reward, while a hand 2 cm off
+  loses 91% of its reward. So walking slowly and keeping the hands precise is "best".
+  """
+  cfg = unitree_g1_27dof_hands_v21_flat_env_cfg(play=play)
+
+  # 1. Narrower velocity kernels (weights unchanged): a 0.1 m/s error now costs 15%
+  #    of the reward instead of 4%, a 0.2 rad/s turn error 28% instead of 8%.
+  cfg.rewards["track_linear_velocity"].params["std"] = 0.25
+  cfg.rewards["track_angular_velocity"].params["std"] = 0.35
+
+  # 2. Smaller "standing" dead zone: these terms treat |v| + |w| <= threshold as
+  #    "stand still" (gait reward off, stand-still penalty on), so the policy learned to
+  #    ignore small commands - exactly the NMPC's small corrections. 0.1 -> 0.03.
+  for name in ("foot_gait", "foot_clearance", "foot_slip", "soft_landing", "stand_still"):
+    cfg.rewards[name].params["command_threshold"] = 0.03
+  for name in ("pose", "pose_arms"):
+    cfg.rewards[name].params["walking_threshold"] = 0.03
+
+  # 3. Hand mass: robot B has the 3-finger hands (~0.5 kg more per hand, from the
+  #    2026-12-08 arm torques), robot A the dummy palms. A point mass added to each
+  #    wrist_yaw_link, drawn once per robot: 0 kg (dummy) to 0.6 kg (3-finger).
+  #    Fixed per robot, not the random loads and pulls of v2.6, which hurt its gait.
+  cfg.events["hand_mass"] = EventTermCfg(
+    mode="startup",
+    func=dr.body_mass,
+    params={
+      "asset_cfg": SceneEntityCfg("robot", body_names=("left_wrist_yaw_link", "right_wrist_yaw_link")),
+      "ranges": (0.0, 0.6),
+      "operation": "add",
+      "shared_random": True,   # same added mass on both hands of one robot
+    },
+  )
+
+  if play:
+    return cfg
+
+  # 4. Resuming restarts the env step counter at 0, so the normal stage list would start
+  #    again at stage A (standing only). Use only the final stage, with fewer robots
+  #    standing (30% -> 15%) so more samples are walking commands.
+  cfg.curriculum["hand_stages"].params["stages"] = [
+    dict(step=0, standing=0.15, **FULL_WALK, pos_var=0.001, pos_l1=0.01, rot_var=0.02),
+  ]
+  # Penalties at full strength from the start (v2.5 reached 1.0 by iteration ~550).
+  cfg.curriculum["penalty_scale"].params["initial_scale"] = 1.0
   return cfg
 
 

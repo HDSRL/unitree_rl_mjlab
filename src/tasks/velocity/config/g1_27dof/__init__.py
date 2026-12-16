@@ -9,6 +9,7 @@ from .env_cfgs import (
   unitree_g1_27dof_hands_v2_flat_env_cfg,
   unitree_g1_27dof_hands_v21_flat_env_cfg,
   unitree_g1_27dof_hands_v26_flat_env_cfg,
+  unitree_g1_27dof_hands_v27_flat_env_cfg,
 )
 from .rl_cfg import (
   unitree_g1_27dof_hands_pose_ppo_runner_cfg,
@@ -16,7 +17,8 @@ from .rl_cfg import (
   unitree_g1_27dof_ppo_runner_cfg,
   unitree_g1_27dof_hands_v2_ppo_runner_cfg,
   unitree_g1_27dof_hands_v21_ppo_runner_cfg,
-  unitree_g1_27dof_hands_v26_ppo_runner_cfg
+  unitree_g1_27dof_hands_v26_ppo_runner_cfg,
+  unitree_g1_27dof_hands_v27_ppo_runner_cfg,
 )
 
 
@@ -68,6 +70,16 @@ register_mjlab_task(
   env_cfg=unitree_g1_27dof_hands_v21_flat_env_cfg(),
   play_env_cfg=unitree_g1_27dof_hands_v21_flat_env_cfg(play=True),
   rl_cfg=unitree_g1_27dof_hands_v21_ppo_runner_cfg(),
+  runner_cls=VelocityOnPolicyRunner,
+)
+
+# v2.7: v2.5 fine-tuned for NMPC-speed base tracking (narrow velocity kernels,
+# small standing dead zone, hand mass); resumes v2.5's model_30000.
+register_mjlab_task(
+  task_id="Unitree-G1-27Dof-HandsV27-Flat",
+  env_cfg=unitree_g1_27dof_hands_v27_flat_env_cfg(),
+  play_env_cfg=unitree_g1_27dof_hands_v27_flat_env_cfg(play=True),
+  rl_cfg=unitree_g1_27dof_hands_v27_ppo_runner_cfg(),
   runner_cls=VelocityOnPolicyRunner,
 )
 

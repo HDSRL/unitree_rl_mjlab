@@ -78,6 +78,19 @@ def unitree_g1_27dof_hands_v21_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
 
   return cfg
 
+def unitree_g1_27dof_hands_v27_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+  """v2.7: resume v2.5's model_30000. train.py looks for the checkpoint inside
+  logs/rsl_rl/<experiment_name>, so v2.7 uses v2.5's folder; run_name keeps it apart
+  (folder <date>_v27). On resume, max_iterations counts ADDITIONAL iterations."""
+  cfg = unitree_g1_27dof_hands_v2_ppo_runner_cfg()
+  cfg.experiment_name = "g1_27dof_hands_v25"
+  cfg.run_name = "v27"
+  cfg.resume = True
+  cfg.load_run = "2026-11-27_22-48-34"
+  cfg.load_checkpoint = "model_30000.pt"
+  cfg.max_iterations = 5001
+  return cfg
+
 def unitree_g1_27dof_hands_v26_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
   """v2.6: own log folder, from scratch. ~2.2 s/iteration: use the latest checkpoint."""
   cfg = unitree_g1_27dof_hands_v2_ppo_runner_cfg()
