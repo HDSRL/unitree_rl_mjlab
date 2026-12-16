@@ -141,7 +141,11 @@ inline CoopNMPCParams defaultCoopNMPCParams()
         P.xibar[0][i] = xiL[i]; P.xibar[1][i] = xiR[i];
         P.xibar[2][i] = xiL[i]; P.xibar[3][i] = xiR[i];
     }
-    P.wsAxes[0] = 0.15; P.wsAxes[1] = 0.08; P.wsAxes[2] = 0.12;
+    // 2026-12-16: forward / back 0.15 -> 0.10 and sideways 0.08 -> 0.05 m, so the box cannot lead the bases by
+    // more than ~5 cm sideways / ~10 cm fore-aft (the real bases walk at ~0.5-0.65 of the command and the arms
+    // filled the gap). Not tighter fore-aft: over the 0.90 m posts the +10 cm lift (z) and the ~4 cm step back
+    // (x) must fit in the same ellipsoid.
+    P.wsAxes[0] = 0.10; P.wsAxes[1] = 0.05; P.wsAxes[2] = 0.12;
 
     // Collision envelopes
     P.torsoOff[0] = 0.0; P.torsoOff[1] = 0.0; P.torsoOff[2] = 0.25;
@@ -168,10 +172,15 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     for (int c = 0; c < 5; c++) P.beta[c] = 0.3;
 
     // Command bounds
-    const double uB_lb[3] = {-0.40, -0.30, -0.80};
-    const double uB_ub[3] = { 0.60,  0.30,  0.80};
+    // 2026-12-16: walking commands +-0.3 m/s forward / back and sideways (was +0.6 / -0.4 and +-0.3; +-0.2 tried),
+    // the same horizontal limit as the box (uo_max), so the plan never asks the box to move faster than the
+    // bases may. The real robots walk sideways at ~0.13-0.15 m/s at a 0.3 command.
+    const double uB_lb[3] = {-0.30, -0.30, -0.80};
+    const double uB_ub[3] = { 0.30,  0.30,  0.80};
     for (int i = 0; i < 3; i++) { P.uB_lb[i] = uB_lb[i]; P.uB_ub[i] = uB_ub[i]; }
-    const double uo_max[6] = {0.5, 0.5, 0.5, 0.6, 0.6, 0.6};
+    // Payload twist limits [m/s, rad/s]. (2026-12-16: tried 0.18 / 0.25 and 0.12 / 0.20 to keep the box from
+    // leading the slow real bases; the lead is now bounded by the hand workspace instead, see wsAxes.)
+    const double uo_max[6] = {0.3, 0.3, 0.5, 0.6, 0.6, 0.6};   // horizontal 0.3 m/s = the walking-command limit
     const double cmd_max[6] = {0.6, 0.6, 0.6, 1.5, 1.5, 1.5};
     for (int i = 0; i < 6; i++) { P.uo_max[i] = uo_max[i]; P.cmd_max[i] = cmd_max[i]; }
 

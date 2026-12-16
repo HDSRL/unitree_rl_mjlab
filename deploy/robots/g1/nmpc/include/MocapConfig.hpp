@@ -20,6 +20,7 @@ struct MocapConfig
 {
     int port = 15000;
     int id[3] = {0, 1, 2};                                    // robot A torso, robot B torso, payload
+    std::vector<int> obstacleIds;                             // Obstacle_1, _2, ... (optional; scenario obstacles_mocap)
     Eigen::Isometry3d torsoOffset[2] = {Eigen::Isometry3d::Identity(),  // torso_link in the rigid body
                                         Eigen::Isometry3d::Identity()}; // of robot A, robot B
     Eigen::Isometry3d payloadOffset = Eigen::Isometry3d::Identity();  // payload frame in the rigid body
@@ -55,6 +56,15 @@ inline MocapConfig loadMocapConfig(const std::string& path, bool hardware)
         if (c.id[i] < 0 || c.id[i] >= MOCAP_MAX_BODIES) {
             std::cerr << path << ": body ids must be 0.." << MOCAP_MAX_BODIES - 1 << std::endl;
             exit(1);
+        }
+    }
+    if (root["bodies"]["obstacles"]) {                          // Obstacle_1, _2, ... in scenario order
+        c.obstacleIds = root["bodies"]["obstacles"].as<std::vector<int>>();
+        for (int id : c.obstacleIds) {
+            if (id < 0 || id >= MOCAP_MAX_BODIES) {
+                std::cerr << path << ": body ids must be 0.." << MOCAP_MAX_BODIES - 1 << std::endl;
+                exit(1);
+            }
         }
     }
     if (hardware) {

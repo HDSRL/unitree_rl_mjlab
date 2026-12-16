@@ -95,7 +95,7 @@ fi
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
 sleep 2
 # The simulator as motion capture (Mocap_Est UDP packets: G1_A, G1_B, Payload), as on hardware.
-[ -z "$REAL_MOCAP" ] && ./sim_mocap > "$OUT/sim_mocap.log" 2>&1 &
+[ -z "$REAL_MOCAP" ] && ./sim_mocap 15000 120 "$REPO/$SCENE" > "$OUT/sim_mocap.log" 2>&1 &   # the scene: its obstacle posts as Obstacle_1..
 
 # 2. Per robot: a network namespace with the bridge and g1_ctrl inside (they talk DDS over lo).
 #    "sleep 7201 |" gives g1_ctrl a quiet keyboard input that never ends.

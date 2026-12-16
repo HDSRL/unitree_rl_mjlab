@@ -1,0 +1,35 @@
+# Hardware stage 6, OVER A ROW OF POSTS: the box strapped on, the robots walk sideways along a row of
+# 6 cylindrical posts that stands between them, and the box passes over the posts. The robots' bodies
+# stay beside the posts (Type V), the hands pass beside them (Type III), the box passes over them (Type II).
+# Same start as stage4_L / stage5_turn (sim layout of 2026-12-13, heavier box). Same file for the sim and
+# the hardware (the hardware ignores sim_*; it places the scenario frame at the measured box).
+# Robots in gantries. Format: see advisor.yaml.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+#
+# Posts: radius 0.125 m (25 cm diameter), 0.90 m tall (the lab's posts; 2026-12-16 test: the barrier envelope says
+# the box needs palms at ~0.94 m to pass over, the reference keeps 0.85 m: does the NMPC lift or stop?). Obstacle [x, y, z, r] = a vertical cylinder of radius r for the
+# bases, a sphere of radius r at (x, y, z) for the box and hands: z = height - r puts the sphere's top on
+# the post's top. Clearances at the 0.85 m carry height (barrier geometry):
+#   bases: 0.53 m from the post axis, barrier needs 0.25 + 0.125 + 0.05 = 0.425 m (10.5 cm slack)
+#   hands: 0.25 m from the post axis, barrier needs 0.05 + 0.125 + 0.05 = 0.225 m (2.5 cm slack, any height)
+#   box:   the barrier allows a post top up to ~0.80 m at 0.85 m palms (~10 cm slack with 0.70 m posts)
+# Posts 0.30 m apart (5 cm gaps), the first 0.5 m ahead of the box, along the walking line (x = 0).
+# Peak walking speed (quintic timing) 1.875 * 2.6 m / 50 s = 0.098 m/s (hardware-proven pace, 2026-12-15).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 65
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  6]   # settle at the hold height
+  - [0.0, 2.6, 0.85,  0,  0, 0, 50]   # 2.6 m sideways to room +x, over the 6 posts
+  - [0.0, 2.6, 0.85,  0,  0, 0,  6]   # hold past the last post
+obstacles:   # [x, y, z = 0.90 - 0.125, r]: 6 posts in a row under the box path (0.90 m, the lab posts; 0.95 m is out of reach, sim 2026-12-16)
+  - [0.0, 0.5, 0.775, 0.125]
+  - [0.0, 0.8, 0.775, 0.125]
+  - [0.0, 1.1, 0.775, 0.125]
+  - [0.0, 1.4, 0.775, 0.125]
+  - [0.0, 1.7, 0.775, 0.125]
+  - [0.0, 2.0, 0.775, 0.125]

@@ -1,0 +1,32 @@
+# Hardware stage 6b, OVER A 3 x 2 GROUP OF CYLINDERS on a platform: the box strapped on, the robots walk
+# sideways past a 0.56 m wide platform that carries 6 cylinders (2 side by side across, 3 along the walk);
+# the box should pass over them and the legs must stay off the platform. Same start as stage6_posts.
+# Same file for the sim and the hardware (the hardware ignores sim_*). Format: see advisor.yaml.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+#
+# Cylinders: radius 0.125 m, tops 0.90 m above the floor, centers at x = +-0.14 m (inside the platform's
+# +-0.28 m), y = 0.5 / 0.8 / 1.1 m. Obstacle [x, y, z = top - r, r].
+# Barrier geometry at the start pose (pelvis 0.53 m, palms 0.25 m from the walking line):
+#   bases: need 0.14 + 0.125 + 0.25 + 0.05 = 0.565 m from the line -> the robots step back ~3.5 cm (legs
+#          kept ~0.29 m from the platform edge)
+#   hands: palms only 0.11 m from a cylinder's axis (inside its rim) -> must pass over: palms >= ~0.97 m
+#   box:   envelope right above both columns -> palms >= ~0.96 m
+#   The hand workspace ends at ~0.97 m: expected to be at or beyond the arms' reach (sim 2026-12-16).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 65
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  6]   # settle at the hold height
+  - [0.0, 2.0, 0.85,  0,  0, 0, 50]   # 2.0 m sideways to room +x, over the group (peak 0.075 m/s)
+  - [0.0, 2.0, 0.85,  0,  0, 0,  6]   # hold past the group
+obstacles:   # [x, y, z = 0.90 - 0.125, r]: 2 across x 3 along
+  - [-0.14, 0.5, 0.775, 0.125]
+  - [ 0.14, 0.5, 0.775, 0.125]
+  - [-0.14, 0.8, 0.775, 0.125]
+  - [ 0.14, 0.8, 0.775, 0.125]
+  - [-0.14, 1.1, 0.775, 0.125]
+  - [ 0.14, 1.1, 0.775, 0.125]

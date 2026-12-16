@@ -14,6 +14,11 @@
 #   obstacles:  [x, y, z, radius] or [x, y, z, radius, 1]: spheres for the payload and the hands
 #               (z = height of the center), vertical cylinders for the robot bases; a 5th number
 #               1 = hanging from above (the robot bases ignore it).
+#   obstacles_mocap: {mode: static | tracked, max_offset_m: 0.10}: take each obstacle's x, y from motion
+#               capture (Motive rigid bodies Obstacle_1, _2, ... in the order of obstacles:, config/mocap.yaml
+#               bodies obstacles); the listed x, y are where each is expected relative to the box (no start if
+#               one is farther). static: measured once at the start (may be hidden later); tracked: updated
+#               every step while seen, kept when not. Sim: sim_mocap sends the scene's posts.
 # Optional, tests and simulator only:
 #   sim_grasp:  tape (default) or rest (no tape: the box can slide off)
 #   sim_tape:   {limit_N: 30, solref: [0.05, 1.0]}: tape strength (tears above limit_N for 10 ms)

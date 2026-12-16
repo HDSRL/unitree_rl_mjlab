@@ -20,6 +20,7 @@ CASES=(
 "coordinator_killed|stage2_hold||sleep 10; pkill -INT -u \$USER -x g1_coop_nmpc|sleep 8|standing still|5"
 "one_robot_leaves|stage2_hold||sleep 10; \"\$INPUT\" press RB+Y 0.6 a|sleep 8|left CoopNMPC|5"
 "mocap_faults|mocap_fault||:|sleep 4|NO GOOD MEASUREMENT|15"
+"obstacle_misplaced|obstacle_misplaced||:|sleep 6|NO START|5"
 )
 
 WANT=("$@")

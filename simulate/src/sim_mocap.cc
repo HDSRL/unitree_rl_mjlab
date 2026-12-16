@@ -1,12 +1,13 @@
 // sim_mocap: the simulator as OptiTrack + Mocap_Est's multi_mocap_bridge. SIM ONLY.
 // Reads the simulator's ground truth (shared memory) and sends, at a fixed rate, one UDP packet per
 // rigid body to the coordinator, in the packet format of MultiBroadcast_node.cpp:
-//   id 0 = G1_A (robot A's torso_link), 1 = G1_B (robot B's torso_link), 2 = Payload (box body)
+//   id 0 = G1_A (robot A's torso_link), 1 = G1_B (robot B's torso_link), 2 = Payload (box body),
+//   3, 4, ... = Obstacle_1, _2, ... (the scene's obstacle_K posts, if a scene file is given; they do not move)
 // exactly as on hardware:  ./multi_mocap_bridge <motive>:3883 127.0.0.1 15000 120 G1_A G1_B Payload
 // Like the real bridge, it sends the LAST packet again (same seq) when no new pose arrived, so a
 // receiver must judge freshness by seq, not by packets arriving.
 //
-//   ./sim_mocap [udp_port] [rate_hz]      (defaults 15000, 120)
+//   ./sim_mocap [udp_port] [rate_hz] [scene.xml]      (defaults 15000, 120, no obstacles)
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -16,8 +17,12 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <regex>
+#include <sstream>
 #include <thread>
+#include <vector>
 
 #include "IPC_sim_structs_multi_g1.hpp"
 
@@ -36,12 +41,35 @@ struct UdpPacket {
 #pragma pack(pop)
 
 static volatile bool g_running = true;
+
+// The scene's obstacle posts (make_coop_scene.py: <geom name="obstacle_K" type="cylinder" pos="x y z" ...>), in
+// order K = 1, 2, ...: their x, y, z (center of the post).
+static std::vector<std::vector<double>> sceneObstacles(const std::string& path)
+{
+    std::vector<std::vector<double>> out;
+    std::ifstream f(path);
+    if (!f) { std::cerr << "sim_mocap: cannot read " << path << std::endl; exit(1); }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const std::string xml = ss.str();
+    const std::regex geom("<geom name=\"obstacle_([0-9]+)\" type=\"cylinder\" pos=\"([^\"]+)\"");
+    for (std::sregex_iterator it(xml.begin(), xml.end(), geom), end; it != end; ++it) {
+        const size_t k = std::stoul((*it)[1]);
+        std::istringstream pos((*it)[2]);
+        std::vector<double> p(3);
+        pos >> p[0] >> p[1] >> p[2];
+        if (out.size() < k) out.resize(k);
+        out[k - 1] = p;
+    }
+    return out;
+}
 static void onSignal(int) { g_running = false; }
 
 int main(int argc, char** argv)
 {
     const int port = argc > 1 ? std::atoi(argv[1]) : 15000;
     const double rate = argc > 2 ? std::atof(argv[2]) : 120.0;
+    const std::vector<std::vector<double>> obstacles = argc > 3 ? sceneObstacles(argv[3]) : std::vector<std::vector<double>>{};
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
 
@@ -57,11 +85,19 @@ int main(int argc, char** argv)
 
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();
-    UdpPacket pkt[3];
-    for (uint32_t i = 0; i < 3; i++) { pkt[i] = UdpPacket{}; pkt[i].id = i; }
+    const int nBodies = 3 + static_cast<int>(obstacles.size());
+    std::vector<UdpPacket> pkt(nBodies);
+    for (int i = 0; i < nBodies; i++) { pkt[i] = UdpPacket{}; pkt[i].id = static_cast<uint32_t>(i); }
+    for (size_t k = 0; k < obstacles.size(); k++) {   // posts do not move: fixed pose, upright
+        UdpPacket& p = pkt[3 + k];
+        p.px = obstacles[k][0]; p.py = obstacles[k][1]; p.pz = obstacles[k][2];
+        p.qw = 1.0;
+    }
     uint64_t lastWorldSeq = 0;
     bool havePose = false;
-    std::cout << "sim_mocap: G1_A, G1_B, Payload -> 127.0.0.1:" << port << " at " << rate << " Hz" << std::endl;
+    std::cout << "sim_mocap: G1_A, G1_B, Payload";
+    for (size_t k = 0; k < obstacles.size(); k++) std::cout << ", Obstacle_" << k + 1 << " (" << obstacles[k][0] << ", " << obstacles[k][1] << ")";
+    std::cout << " -> 127.0.0.1:" << port << " at " << rate << " Hz" << std::endl;
 
     auto next = clock::now();
     while (g_running) {
@@ -84,11 +120,15 @@ int main(int argc, char** argv)
                 p.px = pos[i][0]; p.py = pos[i][1]; p.pz = pos[i][2];
                 p.qw = quat[i][0]; p.qx = quat[i][1]; p.qy = quat[i][2]; p.qz = quat[i][3];
             }
+            for (int i = 3; i < nBodies; i++) {   // obstacles: a new pose at every simulator step, like Motive
+                pkt[i].seq++;
+                pkt[i].t = t;
+            }
             lastWorldSeq = w.seq;
             havePose = true;
         }
         if (havePose) {
-            for (int i = 0; i < 3; i++) sendto(fd, &pkt[i], sizeof(UdpPacket), 0, (sockaddr*)&addr, sizeof(addr));
+            for (int i = 0; i < nBodies; i++) sendto(fd, &pkt[i], sizeof(UdpPacket), 0, (sockaddr*)&addr, sizeof(addr));
         }
         next += std::chrono::microseconds(static_cast<int>(1e6 / rate));
         std::this_thread::sleep_until(next);

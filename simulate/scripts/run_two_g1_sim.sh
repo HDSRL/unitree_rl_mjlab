@@ -37,14 +37,18 @@ trap cleanup EXIT
 
 # 1. Simulator. Remove a stale block first, then wait until the simulator has created the new one:
 #    a bridge that attached to the old block would read nothing, with no error.
+# The scene (-s ...), for sim_mocap's obstacle posts: absolute, or relative to the repository.
+SCENE_FILE=""; prev=""
+for a in "$@"; do [ "$prev" = "-s" ] && SCENE_FILE="$a"; prev="$a"; done
+if [ -n "$SCENE_FILE" ] && [ "${SCENE_FILE#/}" = "$SCENE_FILE" ]; then SCENE_FILE="$SIM_DIR/../$SCENE_FILE"; fi
 rm -f "$SHM_FILE"
 cd "$BUILD_DIR"
 ./unitree_mujoco_multi "$@" &                   # & = run in the background; "$@" = this script's arguments,
                                                 # e.g. -s src/assets/robots/unitree_g1/xmls/scene_two_g1_coop.xml
 SIM_PID=$!                                      # $! = process id of the last background program
 until [ -e "$SHM_FILE" ]; do sleep 0.1; done
-# The simulator as motion capture for g1_coop_nmpc (Mocap_Est UDP packets: G1_A, G1_B, Payload).
-./sim_mocap > "$LOG_DIR/sim_mocap.log" 2>&1 &
+# The simulator as motion capture for g1_coop_nmpc (Mocap_Est UDP packets: G1_A, G1_B, Payload, Obstacle_1..).
+./sim_mocap 15000 120 ${SCENE_FILE:+"$SCENE_FILE"} > "$LOG_DIR/sim_mocap.log" 2>&1 &   # + the scene's obstacle posts
 
 # 2. One bridge per robot, each in its own network namespace, output to a log file.
 #    One foreground sudo starts both and returns at once. setsid gives each bridge its own

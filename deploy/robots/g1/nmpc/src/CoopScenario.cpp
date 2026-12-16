@@ -133,6 +133,20 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             faults_.push_back(x);
         }
     }
+    if (const YAML::Node om = root["obstacles_mocap"]) {
+        obsMocap_ = true;
+        const std::string mode = om["mode"] ? om["mode"].as<std::string>() : "static";
+        if (mode != "static" && mode != "tracked") {
+            std::cerr << "CoopScenario: obstacles_mocap mode is static or tracked" << std::endl;
+            exit(1);
+        }
+        obsTracked_ = mode == "tracked";
+        if (om["max_offset_m"]) obsMaxOffsetM_ = om["max_offset_m"].as<double>();
+        if (obsScen_.empty()) {
+            std::cerr << "CoopScenario: obstacles_mocap without obstacles" << std::endl;
+            exit(1);
+        }
+    }
     if (const YAML::Node gm = root["grasp_monitor"]) {
         if (gm["enabled"]) graspMonOn_ = gm["enabled"].as<bool>();
         if (gm["pos_m"]) graspMonPosM_ = gm["pos_m"].as<double>();
@@ -153,6 +167,11 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                     100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
     else
         std::printf("  grasp monitor: OFF\n");
+    if (obsMocap_)
+        std::printf("  obstacles: %zu from motion capture (Obstacle_1..%zu), %s; no start if one is > %.1f cm from "
+                    "where the scenario puts it\n", obsScen_.size(), obsScen_.size(),
+                    obsTracked_ ? "updated every step (kept while not seen)" : "measured once at the start",
+                    100 * obsMaxOffsetM_);
     if (graspZero_ == "fk")
         std::printf("  grasp zeroing: measured (FK + mocap); no start if a palm is > %.1f cm (%.1f cm vertically) or "
                     "%.0f deg from its nominal grasp\n", 100 * graspStartPosM(), 100 * graspStartZM_, graspStartRotDeg());

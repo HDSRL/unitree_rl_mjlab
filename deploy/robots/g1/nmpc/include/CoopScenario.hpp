@@ -61,6 +61,11 @@ private:
     double cmdBoxMin_[3] = {0.10, 0.03, 0.65};   // LEFT palm target, heading frame [m] (right: y mirrored)
     double cmdBoxMax_[3] = {0.55, 0.40, 1.10};
     int cmdCycles_ = 3;                // bad commands in a row before stopping for good
+    // Obstacles from motion capture (scenario key obstacles_mocap): Motive rigid bodies Obstacle_1, _2, ...
+    // in the order of the scenario's obstacles; their x, y replace the scenario's (z and radius stay).
+    bool obsMocap_ = false;
+    bool obsTracked_ = false;          // false (static): measured once at the start; true: updated each step
+    double obsMaxOffsetM_ = 0.10;      // no start if one is farther than this from where the scenario puts it
 public:
     // Sim test only: corrupt the NMPC's command at time t of RUN, to test the command monitor.
     //   jump     palm target of `hand` moved `size` m down, for `duration` s
@@ -137,6 +142,18 @@ public:
     // pelvises, all taken from the state x. Warns if a near obstacle got no slot.
     void updateSlots(const double x[COOP_NX], std::vector<double>& obsPar);
     void resetSlots();
+
+    // Obstacles from motion capture (obstacles_mocap: {mode: static | tracked, max_offset_m}):
+    //   static   each obstacle's x, y measured once, when the run starts (it may be hidden later, e.g. under
+    //            the box), then fixed;  tracked  updated every step while seen, kept when not seen.
+    // The scenario's own x, y (in its frame, placed at the box) are where each is expected: the start is
+    // refused if a measured one is farther than max_offset_m from it (default 0.10 m).
+    bool obstaclesFromMocap() const { return obsMocap_; }
+    bool obstaclesTracked() const { return obsTracked_; }
+    double obstacleMaxOffsetM() const { return obsMaxOffsetM_; }
+    int numObstacles() const { return static_cast<int>(obs_.size()); }
+    // Move obstacle k (world frame, after setStart) to x, y; its height and radius stay.
+    void setObstacleXY(int k, double x, double y) { obs_[k][0] = x; obs_[k][1] = y; }
 
     // Obstacles as CSV (x,y,z,radius), for the plots.
     void writeObstacleFile(const std::string& path) const;

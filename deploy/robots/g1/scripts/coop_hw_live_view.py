@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Live view of where the robots and the box are, as the coordinator sees them: a top view of the room.
 
-    deploy/robots/g1/scripts/coop_hw_live_view.py        (close the window or Ctrl+C to stop)
+    deploy/robots/g1/scripts/coop_hw_live_view.py [--scenario NAME] [--obstacle-radius R]
+                                                          (close the window or Ctrl+C to stop)
 
 For each robot (Motive rigid bodies G1_A, G1_B):
   torso  torso_link = rigid body pose o torso_offset (config/mocap.yaml)                  cross
@@ -10,6 +11,12 @@ For each robot (Motive rigid bodies G1_A, G1_B):
          takes it as 0 (standing: within about 1-3 deg), so its base heading can differ by that.
 And the NMPC payload frame (Payload rigid body o payload_offset), if the box is tracked: a box
 outline with its x (robot A -> robot B) arrow.
+Obstacles (Motive rigid bodies Obstacle_1, _2, ...): red circles of radius R (default 0.125 m); a body
+that is not tracked stays drawn at its last position, hollow and marked LOST. With --scenario NAME
+(nmpc/scenarios/NAME.yaml) the viewer also draws, dashed, where that scenario expects each obstacle
+relative to the box as it is now (the coordinator places the scenario at the box when the run starts,
+and refuses to start if a measured obstacle is farther than obstacles_mocap max_offset_m from that):
+place the cylinders so the circles match.
 Text panel + terminal (once a second): positions, heading, tilt, base-to-base distance, and whether
 each body is tracked. Values outside the coordinator's safety ranges (mocap.yaml) are flagged.
 
@@ -131,7 +138,7 @@ def heading(R):
 def tilt(R):
     return np.degrees(np.arccos(np.clip(R.as_matrix()[2, 2], -1, 1)))
 
-def compute(cfg):
+def compute(cfg, scen=None):
     now = time.time()
     with lock:
         snap = dict(latest)
@@ -152,6 +159,16 @@ def compute(cfg):
         out["Payload"] = {"p": pB + RB.apply(t), "R": RB * R}
     else:
         out["Payload"] = None
+    out["obstacles"] = {}
+    for name in sorted(n for n in snap if n.startswith("Obstacle_")):
+        tseen, pB, _ = snap[name]
+        out["obstacles"][name] = {"p": pB, "lost": now - tseen > STALE_S}
+    out["expected"] = {}
+    if scen is not None and out["Payload"] is not None:        # the scenario placed at the box as it is now
+        c, s = np.cos(np.radians(heading(out["Payload"]["R"]))), np.sin(np.radians(heading(out["Payload"]["R"])))
+        b = out["Payload"]["p"]
+        for k, o in enumerate(scen.get("obstacles", []) or []):
+            out["expected"][f"Obstacle_{k + 1}"] = np.array([b[0] + c * o[0] - s * o[1], b[1] + s * o[0] + c * o[1]])
     return out
 
 def report(out, cfg):
@@ -177,11 +194,30 @@ def report(out, cfg):
     else:
         lines.append(f"Payload frame ({p['p'][0]:+.3f}, {p['p'][1]:+.3f}, {p['p'][2]:.3f}) m  x (A->B) heading {heading(p['R']):+6.1f}"
                      f"  tilt {tilt(p['R']):4.1f} deg")
+    for name, o in out["obstacles"].items():
+        q = o["p"]
+        txt = f"{name}: ({q[0]:+.3f}, {q[1]:+.3f}, {q[2]:.3f}) m" + ("  LOST (last position)" if o["lost"] else "")
+        if name in out["expected"]:
+            d = np.linalg.norm(q[:2] - out["expected"][name])
+            txt += f"  {100 * d:4.1f} cm from where the scenario expects it"
+        lines.append(txt)
+    for name in out["expected"]:
+        if name not in out["obstacles"]:
+            lines.append(f"{name}: not in Motive / never tracked")
     lines.append("(base heading: waist joint taken as 0)")
     return lines
 
 # ---------- main: plot + terminal ----------
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="Live top view of the robots, the box and the obstacles (mocap).")
+    ap.add_argument("--scenario", help="nmpc/scenarios/NAME.yaml: also draw where it expects the obstacles")
+    ap.add_argument("--obstacle-radius", type=float, default=0.125, help="radius of the drawn obstacles [m]")
+    args = ap.parse_args()
+    scen = None
+    if args.scenario:
+        path = args.scenario if args.scenario.endswith(".yaml") else os.path.join(G1, "nmpc", "scenarios", args.scenario + ".yaml")
+        scen = yaml.safe_load(open(path))
     cfg = yaml.safe_load(open(os.path.join(G1, "config", "mocap.yaml")))
     names = body_names()
     print("Motive bodies:", ", ".join(f"{v} ({k})" for k, v in sorted(names.items())))
@@ -194,7 +230,7 @@ def main():
     last_print = [0.0]
 
     def draw(_):
-        out = compute(cfg)
+        out = compute(cfg, scen)
         ax.clear()
         ax.set_aspect("equal")
         ax.grid(True, alpha=0.3)
@@ -223,12 +259,23 @@ def main():
             ax.arrow(p["p"][0], p["p"][1], x[0], x[1], width=0.008, color="g", length_includes_head=True)
             ax.text(p["p"][0], p["p"][1] - 0.3, f"payload z {p['p'][2]:.2f}", color="g", fontsize=9)
             pts += [p["p"][:2]]
+        for name, q in out["expected"].items():
+            ax.add_patch(plt.Circle(q, args.obstacle_radius, fill=False, color="tab:red", lw=1, ls="--"))
+            ax.text(q[0], q[1] - args.obstacle_radius - 0.06, f"{name[9:]} expected", color="tab:red", fontsize=7, ha="center")
+            pts += [q]
+        for name, o in out["obstacles"].items():
+            q = o["p"]
+            ax.add_patch(plt.Circle(q[:2], args.obstacle_radius, fill=not o["lost"], alpha=0.35 if not o["lost"] else 1.0,
+                                    color="tab:red", lw=2))
+            ax.text(q[0], q[1], name[9:] + (" LOST" if o["lost"] else ""), color="darkred", fontsize=9, ha="center", va="center")
+            pts += [q[:2]]
         center = np.mean(pts, 0) if pts else np.zeros(2)
         half = max(1.2, 0.6 + max([np.max(np.abs(q - center)) for q in pts], default=0))
         ax.set_xlim(center[0] - half, center[0] + half)
         ax.set_ylim(center[1] - half, center[1] + half)
         lines = report(out, cfg)
-        ax.set_title("circle + arrow: base (pelvis) and heading   x: torso_link   green: payload frame", fontsize=9)
+        ax.set_title("circle + arrow: base (pelvis) and heading   x: torso_link   green: payload frame\n"
+                     "red: obstacles (dashed: where the scenario expects them)", fontsize=9)
         ax.text(0.01, 0.01, "\n".join(lines), transform=ax.transAxes, fontsize=8, family="monospace",
                 va="bottom", bbox=dict(facecolor="white", alpha=0.8, edgecolor="none"))
         if time.time() - last_print[0] > 1.0:

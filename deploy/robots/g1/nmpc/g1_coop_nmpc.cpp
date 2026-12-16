@@ -468,6 +468,55 @@ static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& w
 //   pelvis = (mocap torso body * torsoOffset[r]) * (torso_link in the pelvis frame, g1_ctrl's FK)^-1
 //   payload frame = mocap payload body * payloadOffset
 // False (and why) if a body was never seen or a robot sends no forward kinematics yet.
+// Obstacles from motion capture (scenario obstacles_mocap), at the start of the run, after the scenario is
+// placed at the box: each Motive body Obstacle_k must be tracked now and lie within max_offset_m of where the
+// scenario puts obstacle k; then its x, y replace the scenario's (height and radius stay). Prints a line per
+// obstacle. False (no start) if one is not tracked or too far off.
+static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
+{
+    bool ok = true;
+    std::vector<Eigen::Vector2d> meas(scen.numObstacles());
+    for (int k = 0; k < scen.numObstacles(); k++) {
+        const int id = cfg.obstacleIds[k];
+        const MocapBody b = mc.body(id);
+        const double ex = scen.obstacles()[k][0], ey = scen.obstacles()[k][1];
+        if (!b.seen || !mc.fresh(id, now)) {
+            std::printf("[coop]   Obstacle_%d (mocap body %d): NOT TRACKED (expected at %.3f, %.3f)\n", k + 1, id, ex, ey);
+            ok = false;
+            continue;
+        }
+        meas[k] = Eigen::Vector2d(b.p.x(), b.p.y());
+        const double off = std::hypot(meas[k].x() - ex, meas[k].y() - ey);
+        const bool far = off > scen.obstacleMaxOffsetM();
+        std::printf("[coop]   Obstacle_%d: measured (%.3f, %.3f), expected (%.3f, %.3f): %.1f cm off%s\n", k + 1,
+                    meas[k].x(), meas[k].y(), ex, ey, 100 * off, far ? "  <-- TOO FAR" : "");
+        if (far) ok = false;
+    }
+    if (!ok) {
+        std::printf("[coop] NO START: obstacles from mocap: one is not tracked or more than %.1f cm from where the "
+                    "scenario puts it (relative to the box). Check the Motive bodies Obstacle_1..%d and their placement.\n",
+                    100 * scen.obstacleMaxOffsetM(), scen.numObstacles());
+        return false;
+    }
+    for (int k = 0; k < scen.numObstacles(); k++) scen.setObstacleXY(k, meas[k].x(), meas[k].y());
+    std::printf("[coop] obstacles from mocap: %d measured%s\n", scen.numObstacles(),
+                scen.obstaclesTracked() ? ", updated every step while seen" : ", fixed for the run");
+    return true;
+}
+
+// tracked obstacles: each step, move each obstacle halfway to its fresh mocap position (a light filter);
+// a hidden or rejected one keeps its last position. Does not stop anything (only the robots and the box do).
+static void updateTrackedObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
+{
+    for (int k = 0; k < scen.numObstacles(); k++) {
+        const int id = cfg.obstacleIds[k];
+        if (!mc.fresh(id, now)) continue;
+        const MocapBody b = mc.body(id);
+        const double x = scen.obstacles()[k][0], y = scen.obstacles()[k][1];
+        scen.setObstacleXY(k, x + 0.5 * (b.p.x() - x), y + 0.5 * (b.p.y() - y));
+    }
+}
+
 static bool measureFromMocap(const MocapReceiver& mc, const MocapConfig& cfg, const coopStatusIPC st[2],
                              double now, simWorldIPC& w, std::string& why)
 {
@@ -863,6 +912,16 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     if (!mocap.open(mcfg.port, mcfg.limits)) return 1;
     std::printf("Mocap: UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
+    if (scen.obstaclesFromMocap()) {
+        if (static_cast<int>(mcfg.obstacleIds.size()) < scen.numObstacles()) {
+            std::cerr << "The scenario takes " << scen.numObstacles() << " obstacles from mocap but " << MOCAP_CONFIG
+                      << " lists " << mcfg.obstacleIds.size() << " (bodies: obstacles: [...])" << std::endl;
+            return 1;
+        }
+        std::printf("Mocap obstacles: Obstacle_1..%d = bodies", scen.numObstacles());
+        for (int k = 0; k < scen.numObstacles(); k++) std::printf(" %d", mcfg.obstacleIds[k]);
+        std::printf("\n");
+    }
     std::signal(SIGINT, onSigint);
     if (hardware)
         std::cout << "Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC): the hands go to the "
@@ -1184,24 +1243,28 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     scen.setStart(x[54], x[55], x[56], yaw0);
                     std::printf("[coop] scenario placed at the payload: (%.3f, %.3f), yaw %.1f deg, height %.3f m\n",
                                 x[54], x[55], yaw0 * 180 / M_PI, x[56]);
-                    log.open(logFile, nh, simExtraNames());
-                    scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
-                    scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
-                    scen.resetSlots();
-                    nmpc.reset();
-                    tRun0 = now;
-                    // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
-                    // from the start of the run.
-                    for (const CoopScenario::Fault& f : scen.faults()) {
-                        if (f.kind != "mocap_freeze" && f.kind != "mocap_jump") continue;
-                        mocap.addTestFault(mcfg.id[f.body], tRun0 + f.t, tRun0 + f.t + f.duration, f.kind == "mocap_freeze",
-                                           Eigen::Vector3d(f.kind == "mocap_jump" ? f.size : 0.0, 0.0, 0.0));
+                    if (scen.obstaclesFromMocap() && !latchObstacles(mocap, mcfg, scen, now)) {
+                        setStage(DONE);                // no start: the robots stand and hold the hands
+                    } else {
+                        log.open(logFile, nh, simExtraNames());
+                        scen.writeObstacleFile(logFile.substr(0, logFile.size() - 4) + "_obstacles.csv");
+                        scen.writeLayoutFile(logFile.substr(0, logFile.size() - 4) + "_layout.csv", nmpc.params());
+                        scen.resetSlots();
+                        nmpc.reset();
+                        tRun0 = now;
+                        // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
+                        // from the start of the run.
+                        for (const CoopScenario::Fault& f : scen.faults()) {
+                            if (f.kind != "mocap_freeze" && f.kind != "mocap_jump") continue;
+                            mocap.addTestFault(mcfg.id[f.body], tRun0 + f.t, tRun0 + f.t + f.duration, f.kind == "mocap_freeze",
+                                               Eigen::Vector3d(f.kind == "mocap_jump" ? f.size : 0.0, 0.0, 0.0));
+                        }
+                        steps = 0;
+                        solved = 0;
+                        times.clear();
+                        nextPrint = now;
+                        setStage(RUN);
                     }
-                    steps = 0;
-                    solved = 0;
-                    times.clear();
-                    nextPrint = now;
-                    setStage(RUN);
                 }
             }
         } else if (stage == RUN) {
@@ -1280,6 +1343,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 // Steps 2-4 of Sec. 9.1: solve from the measurement, apply u*_0 and the hand
                 // poses predicted for the next node.
                 scen.referenceHorizon(t, P.Ts, P.N, ref);
+                if (scen.obstaclesFromMocap() && scen.obstaclesTracked())
+                    updateTrackedObstacles(mocap, mcfg, scen, now);   // moving obstacles: latest mocap x, y
                 scen.updateSlots(x, obs);              // nearest obstacles to the formation
                 const bool ok = nmpc.solve(x, ref, obs);
                 steps++;

@@ -13,5 +13,6 @@ if [ ! -x "$BRIDGE" ]; then
     echo "No $BRIDGE. Build it: cd $REPO/Mocap_Est && mkdir -p build && cd build && cmake .. && make"
     exit 1
 fi
-echo "Motive at $MOTIVE -> UDP 127.0.0.1:15000, 120 Hz: G1_A (id 0), G1_B (id 1), Payload (id 2)"
-exec "$BRIDGE" "$MOTIVE" 127.0.0.1 15000 120 G1_A G1_B Payload
+echo "Motive at $MOTIVE -> UDP 127.0.0.1:15000, 120 Hz: G1_A (id 0), G1_B (id 1), Payload (id 2), Obstacle_1..4 (ids 3-6)"
+# Obstacle_1..4: only used by scenarios with obstacles_mocap; a body Motive does not have is simply never sent.
+exec "$BRIDGE" "$MOTIVE" 127.0.0.1 15000 120 G1_A G1_B Payload Obstacle_1 Obstacle_2 Obstacle_3 Obstacle_4
