@@ -1,0 +1,38 @@
+# Hardware stage 6d, OVER THE CYLINDERS AND BACK: the box strapped on; it is first lowered 5 cm (to 0.80 m), the
+# robots carry it 1.30 m sideways over the 2 x 2 cylinders (front edge of the first pair 0.80 m from the start),
+# pause 5 s, carry it back, and raise it to the nominal 0.85 m at the end. The reference stays at 0.80 m while
+# walking, so the lift over the cylinders (~+15 cm) is plainly the barriers' reaction, as is the robots' step back.
+# Timed reference (quintic): 1.30 m in 17 s each way, peak 0.14 m/s; walking commands and box speed capped at
+# 0.3 m/s, hand workspace +-0.10 m fore-aft / +-0.05 m sideways (coop_nmpc_params.hpp, 2026-12-16).
+# Same start as stage6_posts. Same file for the sim and the hardware (the hardware ignores sim_*).
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+#
+# Cylinders: radius 0.125 m, tops ~0.86 m above the floor (lowered 4 cm from 0.90 on 2026-12-16), centers at
+# x = +-0.14 m (inside the platform's +-0.28 m); along the walk: first pair centred at 0.80 + 0.125 = 0.925 m,
+# second pair 0.30 m further (1.225 m). Obstacle [x, y, z = top - r, r]. On hardware they come from mocap
+# (obstacles_mocap): Motive rigid bodies Obstacle_1..4 (markers 2-3 cm above each cylinder's top), x, y AND
+# height measured once when the run starts (top = marker z - obstacle_marker_above_top_m, mocap.yaml); these
+# numbers are where each is expected relative to the box (no start if one is more than 15 cm off, or its top
+# more than 5 cm from z + r). Check the placement first: coop_hw_live_view.py --scenario stage6_over_back.
+# Sim: sim_mocap sends the scene's posts (tops 0.90: 4 cm above the expected, within the check) as Obstacle_1..4.
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+obstacles_mocap: {mode: static, max_offset_m: 0.15, max_height_offset_m: 0.05}   # x, y, height from Motive, fixed at the start
+tsim: 60
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+  - [0.0, 0.0, 0.80,  0,  0, 0,  5]   # lower the box 5 cm
+  - [0.0, 1.3, 0.80,  0,  0, 0, 17]   # 1.30 m sideways to room +x at 0.80 m, over the cylinders (peak 0.14 m/s)
+  - [0.0, 1.3, 0.80,  0,  0, 0,  5]   # pause at the goal
+  - [0.0, 0.0, 0.80,  0,  0, 0, 17]   # back to the start, over the cylinders again
+  - [0.0, 0.0, 0.85,  0,  0, 0,  5]   # raise back to the nominal 0.85 m
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # hold
+obstacles:   # [x, y, z = 0.86 - 0.125, r]: 2 across x 2 along; on hardware x, y, z are replaced by mocap's
+  - [-0.14, 0.925, 0.735, 0.125]   # Obstacle_1
+  - [ 0.14, 0.925, 0.735, 0.125]   # Obstacle_2
+  - [-0.14, 1.225, 0.735, 0.125]   # Obstacle_3
+  - [ 0.14, 1.225, 0.735, 0.125]   # Obstacle_4

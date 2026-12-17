@@ -51,6 +51,40 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-16 evening: box carried over 2 x 2 cylinders and back by the CBFs alone (third try)
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-16_obstacles_over_cylinders/` (README there). Scenario
+  `stage6_over_back`: box lowered to 0.80 m, 1.30 m to room +x over four cylinders (r 0.125 m), 5 s pause,
+  back. The reference stays at 0.80 m while walking, so any lift is the barriers' reaction. Obstacles from
+  mocap (Motive Obstacle_1..4, latched at the start). NMPC as in 52eda5f, policy v2.5, heavier box.
+- 18:09 shadow: NO START, Obstacle_1/2 swapped in Motive (the start check caught it). Renamed; 18:16 clean.
+- 18:20 run, tops 0.90: stalled over the first pair (box 0.76 of 1.30 m, box palm plane max 0.92 m). The
+  payload barrier (II) and B's right-hand barrier (III) held at 0: B's palm point 5.9 cm from Obstacle_2's
+  top edge; hand workspace barrier down to -0.51, 121 solves > 100 ms (max 176). No contact, returned home.
+- 18:33 run, platform moved ~6 cm toward A: the same stall (0.72 m), now on A's left palm (5.9 cm from
+  Obstacle_1); strain lower (workspace -0.19, 8 slow solves). Moving the platform sideways moves the problem
+  from one hand to the other; the box height does not change.
+- Cause: on hardware the box sits ~5 cm lower relative to the palms than in the model (the zeroing shows
+  palms ~4 cm above nominal on the box), so 0.90 m tops needed palms at ~1.0 m, beyond the hand workspace
+  (~0.97). Lowering the barrier margins would leave 0-2 cm real clearance (not done).
+- Fix: cylinders lowered ~4-5 cm, and their heights now come from mocap (top = marker z -
+  `obstacle_marker_above_top_m` 0.02, start refused if a top is > 5 cm from the scenario's; position limit
+  relaxed to 15 cm). 18:48 shadow clean, tops 0.845-0.855.
+- 18:50 run: **completed**. Box over both pairs to 1.32 m and back, lifted 0.80 -> 0.91 m by the barriers
+  (reference 0.80), down to 0.80 after the cylinders. Box bottom >= 2.9 cm above the tops, palm points
+  >= 6.4 cm from the cylinders, barriers >= -0.027 (II), +0.004 (III), -0.027 (workspace). Box up to 37 cm
+  behind the timed reference while lifting, then caught up; 4 solves > 100 ms (max 109); final box 2.6 cm
+  from the goal (height 0.83 vs 0.85: the usual posture-cost offset).
+- 19:16 run, `stage6_over_tilt` (no shadow): B's pair lowered to 0.71, A's pair 0.865. **Completed** to
+  1.33 m and back. The box tilted A's end up by at most 3.8 deg (level run: -2 deg) but was mostly lifted
+  level: B's end rose 9 cm it did not need. The tall cylinders sit under the inner half of A's side, where a
+  tilt about the box centre barely raises the box, and tilting about B's end would put A's hands beyond reach;
+  lifting is cheaper for the NMPC. A's right hand workspace barrier -0.35, 19 solves > 100 ms (max 123), box
+  >= 5.0 cm above the tops. A larger tilt needs the tall cylinders under A's end or a lower orientation weight.
+- Next: time-paused reference (wait when blocked) before taller obstacles; larger vertical hand workspace
+  and hand sphere (rhoH) if 0.90 m tops are needed; sim and safety suite for the mocap-height code
+  (not yet run: the robots were up).
+
 ## 2026-12-15 afternoon: heavier box (vibration gone), L-shaped walk, walk-turn-walk: all completed
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-15_afternoon_heavy_L_turn/` (README there). Solver back to

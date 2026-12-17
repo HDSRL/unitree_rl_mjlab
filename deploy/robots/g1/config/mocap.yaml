@@ -5,7 +5,10 @@
 # In the simulator, simulate/build/sim_mocap sends the same packets (the sim scripts start it).
 udp_port: 15000
 bodies: {robot_a: 0, robot_b: 1, payload: 2, obstacles: [3, 4, 5, 6]}   # obstacles: Obstacle_1..4, used only when
-#   a scenario has obstacles_mocap (their xy measured at the start; see CoopScenario)
+#   a scenario has obstacles_mocap (their x, y and height measured at the start; see CoopScenario)
+# HARDWARE: the Obstacle_k markers sit 2-3 cm above the cylinder top; top = marker z - this. 0.02 is the safe
+# end (a top estimated too high only keeps the box higher). The simulator sends the post's top itself.
+obstacle_marker_above_top_m: 0.02
 
 # HARDWARE ONLY (the simulator sends the frames themselves, so the coordinator ignores these there).
 # Where the frame the coordinator needs sits in each Motive rigid body's frame: position [m] and

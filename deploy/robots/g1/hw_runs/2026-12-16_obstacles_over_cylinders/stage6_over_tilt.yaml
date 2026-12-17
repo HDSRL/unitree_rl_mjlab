@@ -1,0 +1,30 @@
+# Hardware stage 6e, OVER UNEVEN CYLINDERS AND BACK (box tilt): stage6_over_back with robot B's pair
+# (Obstacle_2, _4, room -y) about 15 cm lower than robot A's pair (Obstacle_1, _3, room +y), measured
+# 2026-12-16 evening: A side tops ~0.865, B side ~0.71. Only A's end of the box must rise over the cylinders, so
+# the barriers may tilt the box (A's end up) instead of lifting it level; the reference stays level at 0.80 m.
+# A's hands are the limit (they reached the workspace top at 18:50 with 0.85 tops): it may stall over the
+# first pair (safe: the barriers hold, as at 18:20 / 18:33). Heights and x, y from mocap at the start; the
+# numbers below are the expected ones (no start if one is more than 15 cm off, or its top more than 5 cm off).
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+# Hardware only for now: no sim scene of its own yet (the sim_* keys are stage6_over_back's).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+obstacles_mocap: {mode: static, max_offset_m: 0.15, max_height_offset_m: 0.05}   # x, y, height from Motive, fixed at the start
+tsim: 60
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+  - [0.0, 0.0, 0.80,  0,  0, 0,  5]   # lower the box 5 cm
+  - [0.0, 1.3, 0.80,  0,  0, 0, 17]   # 1.30 m sideways to room +x at 0.80 m, over the cylinders (peak 0.14 m/s)
+  - [0.0, 1.3, 0.80,  0,  0, 0,  5]   # pause at the goal
+  - [0.0, 0.0, 0.80,  0,  0, 0, 17]   # back to the start, over the cylinders again
+  - [0.0, 0.0, 0.85,  0,  0, 0,  5]   # raise back to the nominal 0.85 m
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # hold
+obstacles:   # [x, y, z = top - 0.125, r]: A side (x -0.14) tops 0.865, B side (x +0.14) tops 0.71; mocap replaces x, y, z
+  - [-0.14, 0.925, 0.740, 0.125]   # Obstacle_1 (A side)
+  - [ 0.14, 0.925, 0.585, 0.125]   # Obstacle_2 (B side, low)
+  - [-0.14, 1.225, 0.740, 0.125]   # Obstacle_3 (A side)
+  - [ 0.14, 1.225, 0.585, 0.125]   # Obstacle_4 (B side, low)

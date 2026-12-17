@@ -42,8 +42,9 @@ struct UdpPacket {
 
 static volatile bool g_running = true;
 
-// The scene's obstacle posts (make_coop_scene.py: <geom name="obstacle_K" type="cylinder" pos="x y z" ...>), in
-// order K = 1, 2, ...: their x, y, z (center of the post).
+// The scene's obstacle posts (make_coop_scene.py: <geom name="obstacle_K" type="cylinder" pos="x y z"
+// size="radius half_height" ...>), in order K = 1, 2, ...: their x, y and TOP z (pos z is the post's centre).
+// The coordinator takes the packet's z as the top (on hardware: marker z - obstacle_marker_above_top_m).
 static std::vector<std::vector<double>> sceneObstacles(const std::string& path)
 {
     std::vector<std::vector<double>> out;
@@ -52,12 +53,15 @@ static std::vector<std::vector<double>> sceneObstacles(const std::string& path)
     std::stringstream ss;
     ss << f.rdbuf();
     const std::string xml = ss.str();
-    const std::regex geom("<geom name=\"obstacle_([0-9]+)\" type=\"cylinder\" pos=\"([^\"]+)\"");
+    const std::regex geom("<geom name=\"obstacle_([0-9]+)\" type=\"cylinder\" pos=\"([^\"]+)\" size=\"([^\"]+)\"");
     for (std::sregex_iterator it(xml.begin(), xml.end(), geom), end; it != end; ++it) {
         const size_t k = std::stoul((*it)[1]);
-        std::istringstream pos((*it)[2]);
+        std::istringstream pos((*it)[2]), size((*it)[3]);
         std::vector<double> p(3);
+        double radius = 0.0, halfHeight = 0.0;
         pos >> p[0] >> p[1] >> p[2];
+        size >> radius >> halfHeight;
+        p[2] += halfHeight;                          // centre -> top of the post
         if (out.size() < k) out.resize(k);
         out[k - 1] = p;
     }

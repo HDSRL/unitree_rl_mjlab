@@ -62,10 +62,11 @@ private:
     double cmdBoxMax_[3] = {0.55, 0.40, 1.10};
     int cmdCycles_ = 3;                // bad commands in a row before stopping for good
     // Obstacles from motion capture (scenario key obstacles_mocap): Motive rigid bodies Obstacle_1, _2, ...
-    // in the order of the scenario's obstacles; their x, y replace the scenario's (z and radius stay).
+    // in the order of the scenario's obstacles; their x, y and height replace the scenario's (radius stays).
     bool obsMocap_ = false;
     bool obsTracked_ = false;          // false (static): measured once at the start; true: updated each step
     double obsMaxOffsetM_ = 0.10;      // no start if one is farther than this from where the scenario puts it
+    double obsMaxHeightOffsetM_ = 0.05; // ... or if its measured top is farther than this from the scenario's
 public:
     // Sim test only: corrupt the NMPC's command at time t of RUN, to test the command monitor.
     //   jump     palm target of `hand` moved `size` m down, for `duration` s
@@ -143,17 +144,20 @@ public:
     void updateSlots(const double x[COOP_NX], std::vector<double>& obsPar);
     void resetSlots();
 
-    // Obstacles from motion capture (obstacles_mocap: {mode: static | tracked, max_offset_m}):
-    //   static   each obstacle's x, y measured once, when the run starts (it may be hidden later, e.g. under
-    //            the box), then fixed;  tracked  updated every step while seen, kept when not seen.
-    // The scenario's own x, y (in its frame, placed at the box) are where each is expected: the start is
-    // refused if a measured one is farther than max_offset_m from it (default 0.10 m).
+    // Obstacles from motion capture (obstacles_mocap: {mode: static | tracked, max_offset_m, max_height_offset_m}):
+    //   static   each obstacle's x, y and top measured once, when the run starts (it may be hidden later, e.g.
+    //            under the box), then fixed;  tracked  updated every step while seen, kept when not seen.
+    // Top = marker z - obstacle_marker_above_top_m (mocap.yaml, hardware); the NMPC sphere centre = top - radius.
+    // The scenario's own x, y, z (in its frame, placed at the box) are where each is expected: the start is
+    // refused if a measured one is farther than max_offset_m from it (default 0.10 m) or its top farther than
+    // max_height_offset_m from the scenario's top z + r (default 0.05 m).
     bool obstaclesFromMocap() const { return obsMocap_; }
     bool obstaclesTracked() const { return obsTracked_; }
     double obstacleMaxOffsetM() const { return obsMaxOffsetM_; }
+    double obstacleMaxHeightOffsetM() const { return obsMaxHeightOffsetM_; }
     int numObstacles() const { return static_cast<int>(obs_.size()); }
-    // Move obstacle k (world frame, after setStart) to x, y; its height and radius stay.
-    void setObstacleXY(int k, double x, double y) { obs_[k][0] = x; obs_[k][1] = y; }
+    // Move obstacle k (world frame, after setStart) to x, y, z (z = sphere centre = top - radius); radius stays.
+    void setObstacleXYZ(int k, double x, double y, double z) { obs_[k][0] = x; obs_[k][1] = y; obs_[k][2] = z; }
 
     // Obstacles as CSV (x,y,z,radius), for the plots.
     void writeObstacleFile(const std::string& path) const;

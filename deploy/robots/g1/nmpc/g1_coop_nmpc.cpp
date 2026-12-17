@@ -470,50 +470,60 @@ static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& w
 // False (and why) if a body was never seen or a robot sends no forward kinematics yet.
 // Obstacles from motion capture (scenario obstacles_mocap), at the start of the run, after the scenario is
 // placed at the box: each Motive body Obstacle_k must be tracked now and lie within max_offset_m of where the
-// scenario puts obstacle k; then its x, y replace the scenario's (height and radius stay). Prints a line per
-// obstacle. False (no start) if one is not tracked or too far off.
+// scenario puts obstacle k, with its top within max_height_offset_m of the scenario's (top = marker z -
+// obstacle_marker_above_top_m on hardware; the simulator sends the top). Then its x, y and height replace the
+// scenario's (sphere centre z = top - radius; the radius stays). Prints a line per obstacle. False (no start)
+// if one is not tracked, too far off or at the wrong height.
 static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
 {
     bool ok = true;
-    std::vector<Eigen::Vector2d> meas(scen.numObstacles());
+    std::vector<Eigen::Vector3d> meas(scen.numObstacles());   // x, y, top [m]
     for (int k = 0; k < scen.numObstacles(); k++) {
         const int id = cfg.obstacleIds[k];
         const MocapBody b = mc.body(id);
         const double ex = scen.obstacles()[k][0], ey = scen.obstacles()[k][1];
+        const double etop = scen.obstacles()[k][2] + scen.obstacles()[k][3];   // scenario z = sphere centre: top = z + r
         if (!b.seen || !mc.fresh(id, now)) {
             std::printf("[coop]   Obstacle_%d (mocap body %d): NOT TRACKED (expected at %.3f, %.3f)\n", k + 1, id, ex, ey);
             ok = false;
             continue;
         }
-        meas[k] = Eigen::Vector2d(b.p.x(), b.p.y());
+        meas[k] = Eigen::Vector3d(b.p.x(), b.p.y(), b.p.z() - cfg.obstacleMarkerAboveTop);
         const double off = std::hypot(meas[k].x() - ex, meas[k].y() - ey);
+        const double dtop = meas[k].z() - etop;
         const bool far = off > scen.obstacleMaxOffsetM();
-        std::printf("[coop]   Obstacle_%d: measured (%.3f, %.3f), expected (%.3f, %.3f): %.1f cm off%s\n", k + 1,
-                    meas[k].x(), meas[k].y(), ex, ey, 100 * off, far ? "  <-- TOO FAR" : "");
-        if (far) ok = false;
+        const bool badTop = std::fabs(dtop) > scen.obstacleMaxHeightOffsetM();
+        std::printf("[coop]   Obstacle_%d: measured (%.3f, %.3f) top %.3f, expected (%.3f, %.3f) top %.3f: %.1f cm off, "
+                    "top %+.1f cm%s%s\n", k + 1, meas[k].x(), meas[k].y(), meas[k].z(), ex, ey, etop, 100 * off,
+                    100 * dtop, far ? "  <-- TOO FAR" : "", badTop ? "  <-- HEIGHT" : "");
+        if (far || badTop) ok = false;
     }
     if (!ok) {
-        std::printf("[coop] NO START: obstacles from mocap: one is not tracked or more than %.1f cm from where the "
-                    "scenario puts it (relative to the box). Check the Motive bodies Obstacle_1..%d and their placement.\n",
-                    100 * scen.obstacleMaxOffsetM(), scen.numObstacles());
+        std::printf("[coop] NO START: obstacles from mocap: one is not tracked, more than %.1f cm from where the "
+                    "scenario puts it (relative to the box), or its top more than %.1f cm from the scenario's. Check the "
+                    "Motive bodies Obstacle_1..%d, their placement and obstacle_marker_above_top_m (mocap.yaml).\n",
+                    100 * scen.obstacleMaxOffsetM(), 100 * scen.obstacleMaxHeightOffsetM(), scen.numObstacles());
         return false;
     }
-    for (int k = 0; k < scen.numObstacles(); k++) scen.setObstacleXY(k, meas[k].x(), meas[k].y());
-    std::printf("[coop] obstacles from mocap: %d measured%s\n", scen.numObstacles(),
+    for (int k = 0; k < scen.numObstacles(); k++)   // sphere centre = measured top - radius
+        scen.setObstacleXYZ(k, meas[k].x(), meas[k].y(), meas[k].z() - scen.obstacles()[k][3]);
+    std::printf("[coop] obstacles from mocap: %d measured (x, y, height)%s\n", scen.numObstacles(),
                 scen.obstaclesTracked() ? ", updated every step while seen" : ", fixed for the run");
     return true;
 }
 
-// tracked obstacles: each step, move each obstacle halfway to its fresh mocap position (a light filter);
-// a hidden or rejected one keeps its last position. Does not stop anything (only the robots and the box do).
+// tracked obstacles: each step, move each obstacle halfway to its fresh mocap position and height (a light
+// filter); a hidden or rejected one keeps its last position. Does not stop anything (only the robots and the
+// box do).
 static void updateTrackedObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
 {
     for (int k = 0; k < scen.numObstacles(); k++) {
         const int id = cfg.obstacleIds[k];
         if (!mc.fresh(id, now)) continue;
         const MocapBody b = mc.body(id);
-        const double x = scen.obstacles()[k][0], y = scen.obstacles()[k][1];
-        scen.setObstacleXY(k, x + 0.5 * (b.p.x() - x), y + 0.5 * (b.p.y() - y));
+        const double x = scen.obstacles()[k][0], y = scen.obstacles()[k][1], z = scen.obstacles()[k][2];
+        const double zm = b.p.z() - cfg.obstacleMarkerAboveTop - scen.obstacles()[k][3];   // measured sphere centre
+        scen.setObstacleXYZ(k, x + 0.5 * (b.p.x() - x), y + 0.5 * (b.p.y() - y), z + 0.5 * (zm - z));
     }
 }
 

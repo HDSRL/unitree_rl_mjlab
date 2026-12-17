@@ -21,6 +21,7 @@ struct MocapConfig
     int port = 15000;
     int id[3] = {0, 1, 2};                                    // robot A torso, robot B torso, payload
     std::vector<int> obstacleIds;                             // Obstacle_1, _2, ... (optional; scenario obstacles_mocap)
+    double obstacleMarkerAboveTop = 0.0;                      // hardware: obstacle top = marker z - this [m]
     Eigen::Isometry3d torsoOffset[2] = {Eigen::Isometry3d::Identity(),  // torso_link in the rigid body
                                         Eigen::Isometry3d::Identity()}; // of robot A, robot B
     Eigen::Isometry3d payloadOffset = Eigen::Isometry3d::Identity();  // payload frame in the rigid body
@@ -71,6 +72,9 @@ inline MocapConfig loadMocapConfig(const std::string& path, bool hardware)
         c.torsoOffset[0] = readOffset(root["torso_offset_a"]);   // each robot's own rigid body
         c.torsoOffset[1] = readOffset(root["torso_offset_b"]);
         c.payloadOffset = readOffset(root["payload_offset"]);
+        // Optional: without the key the marker z is taken as the obstacle's top. (The simulator sends the top.)
+        if (root["obstacle_marker_above_top_m"])
+            c.obstacleMarkerAboveTop = root["obstacle_marker_above_top_m"].as<double>();
     }
     const YAML::Node sf = root["safety"];
     c.limits.staleS = sf["stale_s"].as<double>();
