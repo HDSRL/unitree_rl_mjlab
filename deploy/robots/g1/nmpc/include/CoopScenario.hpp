@@ -13,7 +13,16 @@
 // Obstacles: any number. The NLP has COOP_NOBS_SLOTS slots; updateSlots() puts the obstacles
 // nearest to the payload in them. An obstacle keeps its slot while it stays among the nearest,
 // so the warm-start multipliers of the previous solve still belong to the same obstacle.
+//
+// Bars (scenario key bars): horizontal cylinders hung from above. The NLP only knows spheres, so each
+// bar becomes `spheres` spheres along its axis (option A of 2026-12-16: no solver change): spacing
+// s = length / spheres, centres at the middle of each piece, radius sqrt(r^2 + (s/2)^2), so that the
+// spheres cover the whole cylinder (their ends reach (s/2 + that radius) past the bar's ends). Each
+// sphere is an ordinary obstacle: payload (II), hands (III) and bases (V: a vertical cylinder from the
+// floor up, so keep a bar between the robots). The spheres follow obs_'s posts: obs_ = posts, then the
+// spheres of bar 0, bar 1, ...
 
+#include <Eigen/Dense>
 #include <string>
 #include <vector>
 
@@ -21,7 +30,16 @@
 
 class CoopScenario
 {
+public:
+    // A bar in the scenario frame: centre x, y, axis height z [m], yaw [rad] of the direction from the
+    // centre to the bar's MARKER END (the end its Motive markers are on), length, radius [m], spheres,
+    // and the Motive body that tracks it (mocap: k = Obstacle_k, 1-based; 0 = none).
+    struct Bar { double x, y, z, yaw, length, radius; int spheres; int mocap; };
 private:
+    std::vector<Bar> barsScen_;        // as in the file
+    std::vector<Eigen::Vector3d> barC_, barA_;        // world: centre and unit axis (toward the marker end)
+    std::vector<Eigen::Vector3d> barCExp_, barAExp_;  // world, where the scenario expects them (setStart)
+    void rebuildBarSpheres(int i);     // write bar i's spheres into obs_
     std::string name_;
     double tsim_;
     // Waypoints: x, y, z, roll, pitch, yaw [rad], in the world; wp_[0] is the start (setStart).
@@ -155,7 +173,17 @@ public:
     bool obstaclesTracked() const { return obsTracked_; }
     double obstacleMaxOffsetM() const { return obsMaxOffsetM_; }
     double obstacleMaxHeightOffsetM() const { return obsMaxHeightOffsetM_; }
-    int numObstacles() const { return static_cast<int>(obs_.size()); }
+    int numObstacles() const { return static_cast<int>(obs_.size()); }   // posts + bar spheres
+    int numPosts() const { return static_cast<int>(obsScen_.size()); }   // the file's obstacles: obs_[0 .. numPosts - 1]
+    // Bars (see the top of this file). Centre and axis in the world; expected = the scenario's, placed by setStart.
+    int numBars() const { return static_cast<int>(barsScen_.size()); }
+    const Bar& bar(int i) const { return barsScen_[i]; }
+    const Eigen::Vector3d& barCenter(int i) const { return barC_[i]; }
+    const Eigen::Vector3d& barAxis(int i) const { return barA_[i]; }
+    const Eigen::Vector3d& barCenterExpected(int i) const { return barCExp_[i]; }
+    const Eigen::Vector3d& barAxisExpected(int i) const { return barAExp_[i]; }
+    // Move bar i (world centre, axis toward its marker end; normalized here) and rebuild its spheres.
+    void setBarPose(int i, const Eigen::Vector3d& c, const Eigen::Vector3d& a);
     // Move obstacle k (world frame, after setStart) to x, y, z (z = sphere centre = top - radius); radius stays.
     void setObstacleXYZ(int k, double x, double y, double z) { obs_[k][0] = x; obs_[k][1] = y; obs_[k][2] = z; }
 

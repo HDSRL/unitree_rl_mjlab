@@ -1,0 +1,61 @@
+Scenario stage7_duck_hw: 7 waypoints, 6 obstacles, reference 77 s, run 80 s, box taped
+  palm tilt 45 45 45 45 deg, squeeze 0.000 0.000 0.000 0.000 m, pre-grasp 0.040 m
+  grasp monitor: stop when a palm is > 5.0 cm or 20 deg off its grasp for 2 cycles
+  bar 1: 0.61 m long, radius 0.125 m, centre (-0.04, 0.78) axis height 1.12 m, yaw 90 deg (scenario frame); 6 spheres of radius 0.135 m every 0.102 m from mocap body Obstacle_3
+  grasp zeroing: measured (FK + mocap); no start if a palm is > 15.0 cm (10.0 cm vertically) or 20 deg from its nominal grasp
+  command monitor: palm step <= 8 cm / 15 deg, palm in x [0.10 0.55] |y| [0.03 0.40] z [0.65 1.10] m, <= 35 deg from the carry pose; 3 bad in a row stop
+CoopNMPC: 2106 variables, 3966 constraints, 69 barriers per node, linear solver ma57
+Payload estimate: box | palms: forward kinematics (g1_ctrl) + pelvis pose
+Mode: HARDWARE (no simulator)
+Mocap: UDP port 15000, bodies G1_A = 0, G1_B = 1, Payload = 2 (/home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/config/mocap.yaml)
+Mocap obstacles: bar 1 = Obstacle_3 = body 5;
+Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC): the hands go to the carry pose. Place and tape the box, then RB + A: zeroing (1 s), then the run.
+[mocap] body 0 acquired
+[mocap] body 1 acquired
+[mocap] body 2 acquired
+[mocap] body 5 acquired
+[coop] APPROACH (hands at the carry pose; RB + A to start)
+[coop] start pressed: hands still settling
+[coop] start: box on the palms, zeroing the grasp
+[coop] GRASP (zeroing)
+[coop] grasp zeroed over 11 samples (cm, payload frame | deg):  1L (-3.1 -0.2 +4.7 | 3.4)  1R (-1.6 -0.2 +5.0 | 3.4)  2L (-2.7 +0.6 +4.7 | 1.6)  2R (-2.1 +0.6 +4.4 | 1.6)  (commanded palms, for comparison)
+[coop] grasp measured (FK + mocap, 11 samples): palm on the box - nominal grasp (cm, payload frame | deg); policy error FK - command (cm | deg):
+[coop]   1L  grasp (-3.8 -0.2 +4.2 | 4.6)  policy error (-0.7 +0.1 -0.5 | 2.5)
+[coop]   1R  grasp (-3.1 -0.3 +3.7 | 7.1)  policy error (-1.5 -0.0 -1.3 | 4.5)
+[coop]   2L  grasp (-1.0 +0.1 +3.6 | 4.1)  policy error (-1.7 +0.5 -1.1 | 3.6)
+[coop]   2R  grasp (-1.2 +0.9 +3.4 | 3.1)  policy error (-0.8 -0.3 -1.0 | 4.2)
+[coop]   largest: grasp 5.7 cm / 7.1 deg from nominal; policy error 2.1 cm / 4.5 deg
+[coop] scenario placed at the payload: (0.083, -0.273), yaw -88.1 deg, height 0.803 m
+[coop]   bar 1 (Obstacle_3): centre (0.863, -0.202) axis height 1.119 (bottom 0.994), ends (0.56, -0.21) - (1.17, -0.20), axis 1 deg from horizontal, 1 deg from the scenario's; expected centre (0.862, -0.208) height 1.120: 0.5 cm off, height -0.1 cm
+[coop] obstacles from mocap: 0 posts (x, y, height), 1 bars (pose), updated every step while seen
+[coop] RUN
+t =   0.1 s | solve   64 ms | min h = +0.040 | payload (0.08, -0.27, 0.803) | bases (0.05, 0.28) (0.10, -0.78) | palm err 0.0 cm
+t =   2.1 s | solve   61 ms | min h = +0.037 | payload (0.08, -0.27, 0.817) | bases (0.05, 0.28) (0.10, -0.78) | palm err 0.1 cm
+t =   4.2 s | solve   61 ms | min h = +0.032 | payload (0.08, -0.27, 0.831) | bases (0.05, 0.28) (0.10, -0.78) | palm err 0.2 cm
+t =   6.2 s | solve   62 ms | min h = +0.029 | payload (0.08, -0.27, 0.844) | bases (0.05, 0.28) (0.10, -0.78) | palm err 0.2 cm
+t =   8.3 s | solve   62 ms | min h = +0.026 | payload (0.08, -0.27, 0.865) | bases (0.05, 0.28) (0.10, -0.79) | palm err 0.5 cm
+t =  10.3 s | solve   62 ms | min h = +0.026 | payload (0.08, -0.27, 0.868) | bases (0.05, 0.28) (0.10, -0.79) | palm err 0.4 cm
+t =  12.3 s | solve   60 ms | min h = +0.027 | payload (0.09, -0.27, 0.872) | bases (0.05, 0.29) (0.10, -0.79) | palm err 0.6 cm
+t =  14.3 s | solve   62 ms | min h = -0.006 | payload (0.14, -0.27, 0.853) | bases (0.13, 0.31) (0.16, -0.80) | palm err 0.6 cm
+t =  16.4 s | solve   71 ms | min h = +0.020 | payload (0.17, -0.27, 0.787) | bases (0.10, 0.30) (0.23, -0.80) | palm err 0.5 cm
+t =  18.5 s | solve   95 ms | min h = -0.001 | payload (0.31, -0.25, 0.707) | bases (0.27, 0.31) (0.38, -0.76) | palm err 0.5 cm
+t =  20.6 s | solve  105 ms | min h = -0.013 | payload (0.36, -0.25, 0.703) | bases (0.30, 0.31) (0.42, -0.77) | palm err 0.8 cm
+t =  22.7 s | solve  127 ms | min h = -0.038 | payload (0.33, -0.25, 0.704) | bases (0.22, 0.29) (0.44, -0.76) | palm err 0.6 cm
+t =  24.7 s | solve  119 ms | min h = -0.028 | payload (0.35, -0.29, 0.707) | bases (0.23, 0.25) (0.48, -0.79) | palm err 0.4 cm
+t =  26.8 s | solve  119 ms | min h = -0.330 | payload (0.42, -0.32, 0.698) | bases (0.19, 0.18) (0.67, -0.78) | palm err 1.0 cm
+t =  28.8 s | solve  126 ms | min h = -0.020 | payload (0.43, -0.43, 0.699) | bases (0.20, 0.09) (0.71, -0.86) | palm err 0.7 cm
+t =  30.9 s | solve  111 ms | min h = -0.041 | payload (0.57, -0.52, 0.702) | bases (0.16, -0.11) (0.92, -0.84) | palm err 0.6 cm
+t =  32.9 s | solve  116 ms | min h = -0.912 | payload (0.72, -0.49, 0.695) | bases (0.22, -0.18) (1.14, -0.71) | palm err 1.2 cm
+t =  35.0 s | solve  116 ms | min h = -0.503 | payload (0.75, -0.51, 0.703) | bases (0.20, -0.31) (1.23, -0.61) | palm err 1.1 cm
+t =  37.1 s | solve  114 ms | min h = -0.396 | payload (0.85, -0.51, 0.710) | bases (0.25, -0.37) (1.36, -0.57) | palm err 1.4 cm
+t =  39.1 s | solve  124 ms | min h = -0.062 | payload (0.99, -0.53, 0.710) | bases (0.39, -0.48) (1.50, -0.53) | palm err 0.5 cm
+t =  41.1 s | solve  124 ms | min h = -0.324 | payload (1.05, -0.53, 0.710) | bases (0.46, -0.59) (1.54, -0.34) | palm err 1.2 cm
+[coop] t = 41.9 s: grasp off by 1.5 cm / 20 deg: pausing (1/2)
+[coop] t = 42.0 s: GRASP CONSTRAINTS VIOLATED (a palm 1.6 cm / 20 deg from its grasp, limit 5.0 cm / 20 deg): NMPC stopped, robots stand and hold the hands
+[coop] DONE
+
+Solved 381/381 NLPs | median 94 ms, mean 91 ms, max 177 ms
+final payload (1.080, -0.535, 0.722), goal (0.08, -0.27, 0.85)
+Log: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/coop_nmpc/hw_stage7_duck_hw_2026-12-16_20-28-14.csv
+
+[coop] stopped

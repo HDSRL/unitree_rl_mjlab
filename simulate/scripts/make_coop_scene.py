@@ -8,6 +8,11 @@ src/assets/robots/unitree_g1/xmls/scene_two_g1_coop_<name>.xml from the template
 scene_two_g1_coop.xml (robots, box, welds), replacing the part between the SCENARIO markers:
   - each obstacle as a red pillar (radius r, up to the top of its sphere) and, on the floor,
     the base safety margin of the NMPC (r + rho_B + delta_V = r + 0.30 m)
+  - each bar (scenario key bars: a horizontal cylinder hung from above) as a blue cylinder named bar_K
+    (K = its mocap Obstacle_K: sim_mocap sends it as that body), two strings up to 2.2 m, and the
+    spheres the NMPC makes of it (CoopScenario.hpp) as faint spheres. Optional per bar
+    sim_motion: {axis: z | side | along, amplitude [m], period [s]}: sim_mocap moves the bar's mocap pose
+    sinusoidally (the NMPC sees a moving bar); the MuJoCo picture stays still
   - the payload reference path as dots on the floor, waypoints as green discs
 The obstacles are visual only (no collisions): they exist for the NMPC's barriers.
 The box rests on the palms of the rubber dummy hands in the carry pose (contact and friction,
@@ -91,6 +96,34 @@ def scenario_block(scen):
                          f'size="{r:.3f} {top / 2:.3f}" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>')
         lines.append(f'    <geom name="obstacle_{i + 1}_margin" type="cylinder" pos="{x:.3f} {y:.3f} 0.001" '
                      f'size="{r + BASE_MARGIN:.3f} 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>')
+    syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])[2]
+    n_posts = len(scen.get("obstacles", []) or [])
+    for i, b in enumerate(scen.get("bars", []) or []):
+        bx, by, bz, byaw = b["pose"]
+        L, r, n = b["length"], b["radius"], b.get("spheres", 6)
+        k = b.get("mocap") or n_posts + i + 1
+        if k <= n_posts:
+            sys.exit(f"bar {i + 1}: mocap Obstacle_{k} is also post {k}")
+        x, y = T(bx, by)
+        yaw = math.radians(syaw + byaw)                  # direction centre -> marker end, in the world
+        ax, ay = math.cos(yaw), math.sin(yaw)
+        lines.append(f'    <geom name="bar_{k}" type="cylinder" pos="{x:.3f} {y:.3f} {bz:.3f}" size="{r:.3f} {L / 2:.3f}" '
+                     f'zaxis="{ax:.4f} {ay:.4f} 0" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>')
+        mo = b.get("sim_motion")                         # sim only: sim_mocap moves the bar's mocap pose (not the picture)
+        if mo:
+            if mo.get("axis") not in ("z", "side", "along"):
+                sys.exit(f"bar {i + 1}: sim_motion axis is z, side or along")
+            lines.append(f'    <!-- sim_motion bar_{k}: {mo["axis"]} {mo["amplitude"]} {mo["period"]} -->')
+        for j, s_ in enumerate((-0.4 * L, 0.4 * L)):     # strings from the bar's top up to 2.2 m
+            sx, sy, top = x + s_ * ax, y + s_ * ay, bz + r
+            lines.append(f'    <geom name="bar_{k}_string_{j}" type="cylinder" pos="{sx:.3f} {sy:.3f} {(top + 2.2) / 2:.3f}" '
+                         f'size="0.004 {(2.2 - top) / 2:.3f}" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>')
+        sp = L / n                                         # the NMPC's spheres (CoopScenario::rebuildBarSpheres)
+        rs = math.sqrt(r * r + 0.25 * sp * sp)
+        for j in range(n):
+            s_ = -L / 2 + sp * (j + 0.5)
+            lines.append(f'    <geom name="bar_{k}_cbf_{j}" type="sphere" pos="{x + s_ * ax:.3f} {y + s_ * ay:.3f} {bz:.3f}" '
+                         f'size="{rs:.3f}" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>')
     # Reference path: dots every 0.2 m, a disc at every waypoint (bigger at the goal).
     pts = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]]
     k = 0
@@ -124,7 +157,8 @@ def main():
     xml = xml[:begin] + scenario_block(scen) + xml[end:]
     # Viewer camera: centered on the path and obstacles.
     T = placer(scen)
-    placed = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]] + [T(o[0], o[1]) for o in scen.get("obstacles", []) or []]
+    placed = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]] + [T(o[0], o[1]) for o in scen.get("obstacles", []) or []] \
+        + [T(b["pose"][0], b["pose"][1]) for b in scen.get("bars", []) or []]
     xs = [p[0] for p in placed]
     ys = [p[1] for p in placed]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2

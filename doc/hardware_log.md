@@ -51,6 +51,28 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-17: box ducked under a hanging bar and back by the CBFs alone (after a detour on 12-16)
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-17_bar_duck/` (README there). The stage-6 cylinder (r 0.125 m,
+  0.61 m long) hung horizontally along the walk, between the robots; Motive body Obstacle_3 (markers on its
+  +x end). The coordinator turns the bar into 6 spheres along its axis in the existing obstacle slots (no solver
+  change), rebuilt every step from the bar's mocap pose. Scenario `stage7_duck_hw`: box raised to 0.90 m,
+  carried 0.90 m past the bar's far end and back; the reference stays at 0.90 m.
+- 12-16 20:28, bar axis 1.12 m: too low to duck under (box palm plane <= 0.67 m needed, hands reach ~0.73).
+  Blocked, the timed reference ran ~1.7 m ahead, and the NMPC turned the formation ~100 deg and walked the
+  robots around the bar's ends (B 0.39 m from the far end at shoulder height; base barrier -0.067). The grasp
+  monitor stopped it at a 20 deg palm twist. Reproduced in sim at 1.127 / 1.14 m (a 180 deg turn around the
+  bar, then back). After RB+Y robot A, leaning 7 deg in the stretched pose, tipped to 15 deg in 0.2 s with no
+  command change -> tilt trip, both Passive (likely a disturbance while unstrapping).
+- 12-17 17:48, bar axis 1.27 m (bottom 1.145): **completed**. Box ducked 0.87 -> 0.795 m under the bar on the
+  way out and back, box top >= 7.1 cm under the bar (box to bar surface >= 8.2 cm), heading within 4.6 deg,
+  goal at room x ~2.08 (mocap clean), back within 1 cm; 859/859 solves, 6 > 100 ms; barriers >= -0.019.
+  (17:45 NO START: bar 24 cm farther along than expected; scenario matched to the start.)
+- Findings: the duck works in a narrow window of bar heights (axis ~1.19-1.30 m with the current hand limits);
+  below it the formation detours around the obstacle, because heading and sideways position are only costs and
+  the timed reference keeps pulling. Next: heading monitor (stop when the box yaw is > ~20 deg from the
+  reference), time-paused reference, then (optional) a larger downward hand workspace for lower bars.
+
 ## 2026-12-16 evening: box carried over 2 x 2 cylinders and back by the CBFs alone (third try)
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-16_obstacles_over_cylinders/` (README there). Scenario

@@ -400,6 +400,9 @@ struct FkPalms
     Eigen::Matrix3d rot[4];
 };
 static FkPalms g_fk;   // this cycle's FK palms (one coordinator thread; read by simExtras)
+// This cycle's obstacle slots as sent to the solver (x, y, z, radius, active per slot), for the log:
+// tracked obstacles and bars move, so the _obstacles.csv of the start is not enough.
+static std::vector<double> g_obsPar(COOP_NOBS_PAR * COOP_NOBS_SLOTS, 0.0);
 
 static void fkPalmsToWorld(const coopStatusIPC st[2], const simWorldIPC& w, FkPalms& fk)
 {
@@ -468,17 +471,32 @@ static bool plausible(const simWorldIPC& w, const MocapConfig& c, std::string& w
 //   pelvis = (mocap torso body * torsoOffset[r]) * (torso_link in the pelvis frame, g1_ctrl's FK)^-1
 //   payload frame = mocap payload body * payloadOffset
 // False (and why) if a body was never seen or a robot sends no forward kinematics yet.
+// A bar from its Motive body (Obstacle_k): the body was made with the cylinder upright, so its z axis is
+// the cylinder's axis, pointing to the end the markers are on; the markers' centre (the body's position)
+// lies on the axis, obstacle_marker_above_top_m past that end (hardware; the simulator sends the end
+// itself). So: axis a = q z, centre c = p - a (length / 2 + marker offset).
+static void barFromMocap(const MocapBody& b, const CoopScenario::Bar& bar, double markerOffset,
+                         Eigen::Vector3d& c, Eigen::Vector3d& a)
+{
+    a = (b.q * Eigen::Vector3d::UnitZ()).normalized();
+    c = b.p - a * (0.5 * bar.length + markerOffset);
+}
+
 // Obstacles from motion capture (scenario obstacles_mocap), at the start of the run, after the scenario is
-// placed at the box: each Motive body Obstacle_k must be tracked now and lie within max_offset_m of where the
-// scenario puts obstacle k, with its top within max_height_offset_m of the scenario's (top = marker z -
-// obstacle_marker_above_top_m on hardware; the simulator sends the top). Then its x, y and height replace the
-// scenario's (sphere centre z = top - radius; the radius stays). Prints a line per obstacle. False (no start)
-// if one is not tracked, too far off or at the wrong height.
+// placed at the box.
+//   Posts (obstacles): each Motive body Obstacle_k must be tracked now and lie within max_offset_m of where
+//   the scenario puts obstacle k, with its top within max_height_offset_m of the scenario's (top = marker z -
+//   obstacle_marker_above_top_m on hardware; the simulator sends the top). Then its x, y and height replace
+//   the scenario's (sphere centre z = top - radius; the radius stays).
+//   Bars: the bar's body (mocap: k) must be tracked, its axis within 15 deg of horizontal and 30 deg of the
+//   scenario's direction, its centre within max_offset_m (top view) and its axis height within
+//   max_height_offset_m of the scenario's. Then its pose replaces the scenario's (and its spheres follow).
+// Prints a line per obstacle and bar. False (no start) if one fails.
 static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
 {
     bool ok = true;
-    std::vector<Eigen::Vector3d> meas(scen.numObstacles());   // x, y, top [m]
-    for (int k = 0; k < scen.numObstacles(); k++) {
+    std::vector<Eigen::Vector3d> meas(scen.numPosts());   // x, y, top [m]
+    for (int k = 0; k < scen.numPosts(); k++) {
         const int id = cfg.obstacleIds[k];
         const MocapBody b = mc.body(id);
         const double ex = scen.obstacles()[k][0], ey = scen.obstacles()[k][1];
@@ -498,32 +516,74 @@ static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, Coop
                     100 * dtop, far ? "  <-- TOO FAR" : "", badTop ? "  <-- HEIGHT" : "");
         if (far || badTop) ok = false;
     }
+    std::vector<Eigen::Vector3d> barC(scen.numBars()), barA(scen.numBars());
+    for (int i = 0; i < scen.numBars(); i++) {
+        const CoopScenario::Bar& bar = scen.bar(i);
+        const int id = cfg.obstacleIds[bar.mocap - 1];
+        const MocapBody b = mc.body(id);
+        const Eigen::Vector3d& ec = scen.barCenterExpected(i);
+        const Eigen::Vector3d& ea = scen.barAxisExpected(i);
+        if (!b.seen || !mc.fresh(id, now)) {
+            std::printf("[coop]   bar %d = Obstacle_%d (mocap body %d): NOT TRACKED (expected centre %.3f, %.3f)\n",
+                        i + 1, bar.mocap, id, ec.x(), ec.y());
+            ok = false;
+            continue;
+        }
+        barFromMocap(b, bar, cfg.obstacleMarkerAboveTop, barC[i], barA[i]);
+        const Eigen::Vector3d& c = barC[i];
+        const Eigen::Vector3d& a = barA[i];
+        const double tiltDeg = std::asin(std::min(1.0, std::fabs(a.z()))) * 180 / M_PI;
+        const double dirDeg = std::acos(std::max(-1.0, std::min(1.0, Eigen::Vector2d(a.x(), a.y()).normalized()
+                                                                       .dot(Eigen::Vector2d(ea.x(), ea.y()).normalized())))) * 180 / M_PI;
+        const double off = std::hypot(c.x() - ec.x(), c.y() - ec.y());
+        const double dz = c.z() - ec.z();
+        const bool bad = tiltDeg > 15.0 || dirDeg > 30.0 || off > scen.obstacleMaxOffsetM() ||
+                         std::fabs(dz) > scen.obstacleMaxHeightOffsetM();
+        const Eigen::Vector3d e0 = c - 0.5 * bar.length * a, e1 = c + 0.5 * bar.length * a;
+        std::printf("[coop]   bar %d (Obstacle_%d): centre (%.3f, %.3f) axis height %.3f (bottom %.3f), ends (%.2f, %.2f) - "
+                    "(%.2f, %.2f), axis %.0f deg from horizontal, %.0f deg from the scenario's; expected centre (%.3f, %.3f) "
+                    "height %.3f: %.1f cm off, height %+.1f cm%s\n", i + 1, bar.mocap, c.x(), c.y(), c.z(),
+                    c.z() - bar.radius, e0.x(), e0.y(), e1.x(), e1.y(), tiltDeg, dirDeg, ec.x(), ec.y(), ec.z(), 100 * off,
+                    100 * dz, bad ? "  <-- NOT AS EXPECTED" : "");
+        if (bad) ok = false;
+    }
     if (!ok) {
         std::printf("[coop] NO START: obstacles from mocap: one is not tracked, more than %.1f cm from where the "
-                    "scenario puts it (relative to the box), or its top more than %.1f cm from the scenario's. Check the "
-                    "Motive bodies Obstacle_1..%d, their placement and obstacle_marker_above_top_m (mocap.yaml).\n",
-                    100 * scen.obstacleMaxOffsetM(), 100 * scen.obstacleMaxHeightOffsetM(), scen.numObstacles());
+                    "scenario puts it (relative to the box), or its height more than %.1f cm from the scenario's (a bar "
+                    "also: axis > 15 deg from horizontal or > 30 deg from the scenario's direction). Check the Motive "
+                    "bodies, their placement and obstacle_marker_above_top_m (mocap.yaml).\n",
+                    100 * scen.obstacleMaxOffsetM(), 100 * scen.obstacleMaxHeightOffsetM());
         return false;
     }
-    for (int k = 0; k < scen.numObstacles(); k++)   // sphere centre = measured top - radius
+    for (int k = 0; k < scen.numPosts(); k++)   // sphere centre = measured top - radius
         scen.setObstacleXYZ(k, meas[k].x(), meas[k].y(), meas[k].z() - scen.obstacles()[k][3]);
-    std::printf("[coop] obstacles from mocap: %d measured (x, y, height)%s\n", scen.numObstacles(),
+    for (int i = 0; i < scen.numBars(); i++) scen.setBarPose(i, barC[i], barA[i]);
+    std::printf("[coop] obstacles from mocap: %d posts (x, y, height), %d bars (pose)%s\n", scen.numPosts(), scen.numBars(),
                 scen.obstaclesTracked() ? ", updated every step while seen" : ", fixed for the run");
     return true;
 }
 
-// tracked obstacles: each step, move each obstacle halfway to its fresh mocap position and height (a light
-// filter); a hidden or rejected one keeps its last position. Does not stop anything (only the robots and the
-// box do).
+// tracked obstacles: each step, move each post halfway to its fresh mocap position and height, and each bar's
+// centre and axis halfway to its fresh mocap pose (a light filter); a hidden or rejected one keeps its last
+// pose. Does not stop anything (only the robots and the box do).
 static void updateTrackedObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
 {
-    for (int k = 0; k < scen.numObstacles(); k++) {
+    for (int k = 0; k < scen.numPosts(); k++) {
         const int id = cfg.obstacleIds[k];
         if (!mc.fresh(id, now)) continue;
         const MocapBody b = mc.body(id);
         const double x = scen.obstacles()[k][0], y = scen.obstacles()[k][1], z = scen.obstacles()[k][2];
         const double zm = b.p.z() - cfg.obstacleMarkerAboveTop - scen.obstacles()[k][3];   // measured sphere centre
         scen.setObstacleXYZ(k, x + 0.5 * (b.p.x() - x), y + 0.5 * (b.p.y() - y), z + 0.5 * (zm - z));
+    }
+    for (int i = 0; i < scen.numBars(); i++) {
+        const int id = cfg.obstacleIds[scen.bar(i).mocap - 1];
+        if (!mc.fresh(id, now)) continue;
+        Eigen::Vector3d c, a;
+        barFromMocap(mc.body(id), scen.bar(i), cfg.obstacleMarkerAboveTop, c, a);
+        const Eigen::Vector3d& c0 = scen.barCenter(i);
+        const Eigen::Vector3d& a0 = scen.barAxis(i);
+        scen.setBarPose(i, c0 + 0.5 * (c - c0), a0 + 0.5 * (a - a0));   // setBarPose normalizes the axis
     }
 }
 
@@ -604,6 +664,9 @@ static std::vector<std::string> simExtraNames()
         n.push_back(std::string("mc_rejected_") + b);
     }
     n.push_back("mc_ok");
+    // The solver's obstacle slots this cycle (posts and bar spheres): centre, radius, active (1 = on).
+    for (int l = 0; l < COOP_NOBS_SLOTS; l++)
+        for (const char* a : {"x", "y", "z", "r", "on"}) n.push_back("obs" + std::to_string(l) + "_" + a);
     return n;
 }
 
@@ -669,6 +732,7 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
         e.push_back(g_mocapLog.rejected[i]);
     }
     e.push_back(g_mocapLog.ok);
+    for (double v : g_obsPar) e.push_back(v);
     return e;
 }
 
@@ -923,13 +987,26 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     std::printf("Mocap: UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     if (scen.obstaclesFromMocap()) {
-        if (static_cast<int>(mcfg.obstacleIds.size()) < scen.numObstacles()) {
-            std::cerr << "The scenario takes " << scen.numObstacles() << " obstacles from mocap but " << MOCAP_CONFIG
+        // Posts are Obstacle_1..numPosts (scenario order); each bar names its own Obstacle_k.
+        int needed = scen.numPosts();
+        for (int i = 0; i < scen.numBars(); i++) needed = std::max(needed, scen.bar(i).mocap);
+        if (static_cast<int>(mcfg.obstacleIds.size()) < needed) {
+            std::cerr << "The scenario takes Obstacle_1.." << needed << " from mocap but " << MOCAP_CONFIG
                       << " lists " << mcfg.obstacleIds.size() << " (bodies: obstacles: [...])" << std::endl;
             return 1;
         }
-        std::printf("Mocap obstacles: Obstacle_1..%d = bodies", scen.numObstacles());
-        for (int k = 0; k < scen.numObstacles(); k++) std::printf(" %d", mcfg.obstacleIds[k]);
+        for (int i = 0; i < scen.numBars(); i++) {
+            if (scen.bar(i).mocap <= scen.numPosts()) {
+                std::cerr << "Bar " << i + 1 << " uses Obstacle_" << scen.bar(i).mocap << ", which is also post "
+                          << scen.bar(i).mocap << " of the scenario" << std::endl;
+                return 1;
+            }
+        }
+        std::printf("Mocap obstacles:");
+        if (scen.numPosts() > 0) std::printf(" posts Obstacle_1..%d = bodies", scen.numPosts());
+        for (int k = 0; k < scen.numPosts(); k++) std::printf(" %d", mcfg.obstacleIds[k]);
+        for (int i = 0; i < scen.numBars(); i++)
+            std::printf(" bar %d = Obstacle_%d = body %d;", i + 1, scen.bar(i).mocap, mcfg.obstacleIds[scen.bar(i).mocap - 1]);
         std::printf("\n");
     }
     std::signal(SIGINT, onSigint);
@@ -1356,6 +1433,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 if (scen.obstaclesFromMocap() && scen.obstaclesTracked())
                     updateTrackedObstacles(mocap, mcfg, scen, now);   // moving obstacles: latest mocap x, y
                 scen.updateSlots(x, obs);              // nearest obstacles to the formation
+                g_obsPar = obs;                        // for the log (simExtras)
                 const bool ok = nmpc.solve(x, ref, obs);
                 steps++;
                 if (ok) solved++;

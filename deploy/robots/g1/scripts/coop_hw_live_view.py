@@ -17,6 +17,12 @@ that is not tracked stays drawn at its last position, hollow and marked LOST. Wi
 relative to the box as it is now (the coordinator places the scenario at the box when the run starts,
 and refuses to start if a measured obstacle is farther than obstacles_mocap max_offset_m from that):
 place the cylinders so the circles match.
+Bars (scenario key bars, horizontal cylinders hung from above, --scenario needed): the bar's Motive body
+(Obstacle_k, made with the cylinder upright, markers on one end) gives its axis (body z) and its marker end;
+the viewer computes the bar and the spheres the NMPC makes of it exactly like the coordinator (CoopScenario.hpp):
+blue bar, dashed blue circles = the NMPC's spheres, and dashed grey = where the scenario expects the bar.
+Right panel: side view (room x across, height up) of the box, the bars with their spheres, the posts and the
+robots' torsos: what the barriers see in height.
 Text panel + terminal (once a second): positions, heading, tilt, base-to-base distance, and whether
 each body is tracked. Values outside the coordinator's safety ranges (mocap.yaml) are flagged.
 
@@ -160,16 +166,41 @@ def compute(cfg, scen=None):
     else:
         out["Payload"] = None
     out["obstacles"] = {}
+    out["bars"] = {}
+    bars = {f"Obstacle_{b['mocap']}": b for b in (scen or {}).get("bars", []) or [] if b.get("mocap")}
+    moff = cfg.get("obstacle_marker_above_top_m", 0.0)
     for name in sorted(n for n in snap if n.startswith("Obstacle_")):
-        tseen, pB, _ = snap[name]
-        out["obstacles"][name] = {"p": pB, "lost": now - tseen > STALE_S}
+        tseen, pB, RB = snap[name]
+        if name in bars:   # like the coordinator: axis = body z, centre = marker end - axis (L/2 + marker offset)
+            b = bars[name]
+            a = RB.apply([0.0, 0.0, 1.0])
+            out["bars"][name] = bar_geometry(pB - a * (b["length"] / 2 + moff), a, b) | {"lost": now - tseen > STALE_S}
+        else:
+            out["obstacles"][name] = {"p": pB, "lost": now - tseen > STALE_S, "top": pB[2] - moff}
     out["expected"] = {}
+    out["bars_expected"] = {}
     if scen is not None and out["Payload"] is not None:        # the scenario placed at the box as it is now
         c, s = np.cos(np.radians(heading(out["Payload"]["R"]))), np.sin(np.radians(heading(out["Payload"]["R"])))
         b = out["Payload"]["p"]
         for k, o in enumerate(scen.get("obstacles", []) or []):
             out["expected"][f"Obstacle_{k + 1}"] = np.array([b[0] + c * o[0] - s * o[1], b[1] + s * o[0] + c * o[1]])
+        out["bars_expected"] = {}
+        yaw0 = np.radians(heading(out["Payload"]["R"]))
+        for bar in scen.get("bars", []) or []:
+            x, y, z, yaw = bar["pose"]
+            cen = np.array([b[0] + c * x - s * y, b[1] + s * x + c * y, z])
+            a = np.array([np.cos(np.radians(yaw) + yaw0), np.sin(np.radians(yaw) + yaw0), 0.0])
+            out["bars_expected"][f"Obstacle_{bar.get('mocap')}"] = bar_geometry(cen, a, bar)
     return out
+
+def bar_geometry(c, a, bar):
+    """The bar and the NMPC's spheres (CoopScenario::rebuildBarSpheres): `spheres` pieces of the bar, a sphere
+    at the middle of each, radius sqrt(r^2 + (piece / 2)^2)."""
+    a = np.asarray(a, float) / np.linalg.norm(a)
+    L, r, n = bar["length"], bar["radius"], bar.get("spheres", 6)
+    sp = L / n
+    centres = [c + a * (-L / 2 + sp * (j + 0.5)) for j in range(n)]
+    return {"c": np.asarray(c, float), "a": a, "L": L, "r": r, "spheres": centres, "rs": np.sqrt(r * r + 0.25 * sp * sp)}
 
 def report(out, cfg):
     sf = cfg["safety"]
@@ -204,6 +235,18 @@ def report(out, cfg):
     for name in out["expected"]:
         if name not in out["obstacles"]:
             lines.append(f"{name}: not in Motive / never tracked")
+    for name, b in out["bars"].items():
+        c, a = b["c"], b["a"]
+        tilt_ = np.degrees(np.arcsin(min(1.0, abs(a[2]))))
+        txt = (f"bar {name}: centre ({c[0]:+.3f}, {c[1]:+.3f}) axis z {c[2]:.3f} bottom {c[2] - b['r']:.3f}, "
+               f"axis {tilt_:.0f} deg from horizontal" + ("  LOST (last pose)" if b["lost"] else ""))
+        e = out["bars_expected"].get(name)
+        if e is not None:
+            txt += f" | {100 * np.linalg.norm((c - e['c'])[:2]):.1f} cm from expected, height {100 * (c[2] - e['c'][2]):+.1f} cm"
+        lines.append(txt)
+    for name in out["bars_expected"]:
+        if name not in out["bars"]:
+            lines.append(f"bar {name}: not in Motive / never tracked")
     lines.append("(base heading: waist joint taken as 0)")
     return lines
 
@@ -224,7 +267,7 @@ def main():
     threading.Thread(target=listen, args=(names,), daemon=True).start()
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation
-    fig, ax = plt.subplots(figsize=(8, 8))
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(15, 8), gridspec_kw={"width_ratios": [1, 0.9]})
     fig.canvas.manager.set_window_title("coop NMPC: live mocap (top view)")
     colors = {"G1_A": "tab:blue", "G1_B": "tab:orange"}
     last_print = [0.0]
@@ -263,6 +306,22 @@ def main():
             ax.add_patch(plt.Circle(q, args.obstacle_radius, fill=False, color="tab:red", lw=1, ls="--"))
             ax.text(q[0], q[1] - args.obstacle_radius - 0.06, f"{name[9:]} expected", color="tab:red", fontsize=7, ha="center")
             pts += [q]
+        for name, b in out["bars_expected"].items():     # where the scenario expects each bar: dashed grey
+            e0, e1 = b["c"] - b["a"] * b["L"] / 2, b["c"] + b["a"] * b["L"] / 2
+            ax.plot([e0[0], e1[0]], [e0[1], e1[1]], "--", color="grey", lw=1)
+            ax.text(b["c"][0], b["c"][1] + 0.2, f"{name[9:]} expected", color="grey", fontsize=7, ha="center")
+            pts += [b["c"][:2]]
+        for name, b in out["bars"].items():              # the bar (blue band) and the NMPC's spheres (dashed)
+            n2 = np.array([-b["a"][1], b["a"][0]])
+            n2 = n2 / max(np.linalg.norm(n2), 1e-9) * b["r"]
+            e0, e1 = b["c"][:2] - b["a"][:2] * b["L"] / 2, b["c"][:2] + b["a"][:2] * b["L"] / 2
+            poly = np.array([e0 + n2, e1 + n2, e1 - n2, e0 - n2, e0 + n2])
+            ax.fill(poly[:, 0], poly[:, 1], color="tab:blue", alpha=0.15 if b["lost"] else 0.35)
+            for q in b["spheres"]:
+                ax.add_patch(plt.Circle(q[:2], b["rs"], fill=False, color="tab:blue", lw=1, ls="--"))
+            ax.text(b["c"][0], b["c"][1], f"bar {name[9:]}" + (" LOST" if b["lost"] else ""), color="navy", fontsize=9,
+                    ha="center", va="center")
+            pts += [e0, e1]
         for name, o in out["obstacles"].items():
             q = o["p"]
             ax.add_patch(plt.Circle(q[:2], args.obstacle_radius, fill=not o["lost"], alpha=0.35 if not o["lost"] else 1.0,
@@ -273,6 +332,7 @@ def main():
         half = max(1.2, 0.6 + max([np.max(np.abs(q - center)) for q in pts], default=0))
         ax.set_xlim(center[0] - half, center[0] + half)
         ax.set_ylim(center[1] - half, center[1] + half)
+        side_view(ax2, out)
         lines = report(out, cfg)
         ax.set_title("circle + arrow: base (pelvis) and heading   x: torso_link   green: payload frame\n"
                      "red: obstacles (dashed: where the scenario expects them)", fontsize=9)
@@ -281,6 +341,49 @@ def main():
         if time.time() - last_print[0] > 1.0:
             print("\n" + time.strftime("%H:%M:%S") + "\n" + "\n".join(lines), flush=True)
             last_print[0] = time.time()
+
+    def side_view(ax2, out):
+        """Room x across, height up: the box, bars with the NMPC's spheres, posts, robot torsos."""
+        ax2.clear()
+        ax2.set_aspect("equal")
+        ax2.grid(True, alpha=0.3)
+        ax2.set_xlabel("x [m] (mocap world)")
+        ax2.set_ylabel("height [m]")
+        ax2.set_title("side view (looking along +y): box, bars + NMPC spheres (dashed), posts", fontsize=9)
+        xs = []
+        p = out["Payload"]
+        if p is not None:   # the real box: centre 0.14 above the payload frame (palm plane), its 8 corners
+            R = p["R"]
+            cen = p["p"] + R.apply([0.0, 0.0, 0.14])
+            cor = np.array([cen + R.apply([sx * BOX[0] / 2, sy * BOX[1] / 2, sz * BOX[2] / 2])
+                            for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+            x0, x1, z0, z1 = cor[:, 0].min(), cor[:, 0].max(), cor[:, 2].min(), cor[:, 2].max()
+            ax2.fill([x0, x1, x1, x0], [z0, z0, z1, z1], color="g", alpha=0.4)
+            ax2.text(cen[0], z1 + 0.03, f"box top {z1:.2f}", color="g", fontsize=8, ha="center")
+            xs += [x0, x1]
+        for name, b in out["bars"].items():
+            e0, e1 = b["c"] - b["a"] * b["L"] / 2, b["c"] + b["a"] * b["L"] / 2
+            ax2.fill([e0[0], e1[0], e1[0], e0[0]], [e0[2] - b["r"], e1[2] - b["r"], e1[2] + b["r"], e0[2] + b["r"]],
+                     color="tab:blue", alpha=0.15 if b["lost"] else 0.35)
+            for q in b["spheres"]:
+                ax2.add_patch(plt.Circle((q[0], q[2]), b["rs"], fill=False, color="tab:blue", lw=1, ls="--"))
+            ax2.text(b["c"][0], b["c"][2] - b["r"] - 0.05, f"bottom {b['c'][2] - b['r']:.2f}", color="navy", fontsize=8, ha="center")
+            xs += [e0[0], e1[0]]
+        for name, o in out["obstacles"].items():
+            q = o["p"]
+            ax2.fill([q[0] - 0.125, q[0] + 0.125, q[0] + 0.125, q[0] - 0.125], [0, 0, o["top"], o["top"]],
+                     color="tab:red", alpha=0.3)
+            xs += [q[0]]
+        for name in ("G1_A", "G1_B"):
+            r = out[name]
+            if r is not None:
+                ax2.plot(r["torso"][0], r["torso"][2], "x", color=colors[name], ms=10, mew=2)
+                ax2.text(r["torso"][0] + 0.05, r["torso"][2] + 0.05, name, color=colors[name], fontsize=8)
+                xs += [r["torso"][0]]
+        cx = np.mean(xs) if xs else 0.0
+        half = max(1.0, 0.4 + max([abs(v - cx) for v in xs], default=0))
+        ax2.set_xlim(cx - half, cx + half)
+        ax2.set_ylim(0.0, 1.8)
 
     anim = FuncAnimation(fig, draw, interval=150, cache_frame_data=False)   # keep a reference: else it stops
     plt.show()

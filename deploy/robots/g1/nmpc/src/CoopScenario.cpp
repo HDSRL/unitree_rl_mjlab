@@ -60,6 +60,21 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             obsScen_.push_back({v[0], v[1], v[2], v[3]});
         }
     }
+    // Bars: {pose: [x, y, z, yaw_deg], length, radius, spheres (default 6), mocap (Obstacle_k, default 0)}
+    if (root["bars"]) {
+        for (const auto& b : root["bars"]) {
+            const std::vector<double> p = b["pose"] ? b["pose"].as<std::vector<double>>() : std::vector<double>{};
+            Bar bar{0, 0, 0, 0, b["length"] ? b["length"].as<double>() : 0.0, b["radius"] ? b["radius"].as<double>() : 0.0,
+                    b["spheres"] ? b["spheres"].as<int>() : 6, b["mocap"] ? b["mocap"].as<int>() : 0};
+            if (p.size() != 4 || bar.length <= 0.0 || bar.radius <= 0.0 || bar.spheres < 1 || bar.mocap < 0) {
+                std::cerr << "CoopScenario: each bar is {pose: [x, y, z, yaw_deg], length > 0, radius > 0, "
+                             "spheres >= 1, mocap: k (Obstacle_k, optional)}" << std::endl;
+                exit(1);
+            }
+            bar.x = p[0]; bar.y = p[1]; bar.z = p[2]; bar.yaw = p[3] * deg;
+            barsScen_.push_back(bar);
+        }
+    }
     setStart(po0[0], po0[1], po0[2], 0.0);
     simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "tape";
     if (simGrasp_ != "tape" && simGrasp_ != "rest") {
@@ -143,9 +158,15 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         obsTracked_ = mode == "tracked";
         if (om["max_offset_m"]) obsMaxOffsetM_ = om["max_offset_m"].as<double>();
         if (om["max_height_offset_m"]) obsMaxHeightOffsetM_ = om["max_height_offset_m"].as<double>();
-        if (obsScen_.empty()) {
-            std::cerr << "CoopScenario: obstacles_mocap without obstacles" << std::endl;
+        if (obsScen_.empty() && barsScen_.empty()) {
+            std::cerr << "CoopScenario: obstacles_mocap without obstacles or bars" << std::endl;
             exit(1);
+        }
+        for (const Bar& b : barsScen_) {
+            if (b.mocap < 1) {
+                std::cerr << "CoopScenario: with obstacles_mocap each bar needs mocap: k (its Motive body Obstacle_k)" << std::endl;
+                exit(1);
+            }
         }
     }
     if (const YAML::Node gm = root["grasp_monitor"]) {
@@ -168,12 +189,20 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                     100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
     else
         std::printf("  grasp monitor: OFF\n");
-    if (obsMocap_)
+    if (obsMocap_ && !obsScen_.empty())
         std::printf("  obstacles: %zu from motion capture (Obstacle_1..%zu, x, y and height), %s; no start if one is "
                     "> %.1f cm from where the scenario puts it or its top > %.1f cm from the scenario's\n",
                     obsScen_.size(), obsScen_.size(),
                     obsTracked_ ? "updated every step (kept while not seen)" : "measured once at the start",
                     100 * obsMaxOffsetM_, 100 * obsMaxHeightOffsetM_);
+    for (int i = 0; i < numBars(); i++) {
+        const Bar& b = barsScen_[i];
+        const double s = b.length / b.spheres;
+        std::printf("  bar %d: %.2f m long, radius %.3f m, centre (%.2f, %.2f) axis height %.2f m, yaw %.0f deg (scenario "
+                    "frame); %d spheres of radius %.3f m every %.3f m%s\n", i + 1, b.length, b.radius, b.x, b.y, b.z,
+                    b.yaw * 180 / M_PI, b.spheres, std::sqrt(b.radius * b.radius + 0.25 * s * s), s,
+                    obsMocap_ ? (" from mocap body Obstacle_" + std::to_string(b.mocap)).c_str() : "");
+    }
     if (graspZero_ == "fk")
         std::printf("  grasp zeroing: measured (FK + mocap); no start if a palm is > %.1f cm (%.1f cm vertically) or "
                     "%.0f deg from its nominal grasp\n", 100 * graspStartPosM(), 100 * graspStartZM_, graspStartRotDeg());
@@ -201,6 +230,36 @@ void CoopScenario::setStart(double x, double y, double z, double yaw)
         wp_.push_back({x + c * w[0] - s * w[1], y + s * w[0] + c * w[1], w[2], w[3], w[4], yaw + w[5]});
     obs_.clear();
     for (const auto& o : obsScen_) obs_.push_back({x + c * o[0] - s * o[1], y + s * o[0] + c * o[1], o[2], o[3]});
+    // Bars: centre turned and moved like the obstacles (height absolute), axis yaw added; then their spheres.
+    barC_.clear(); barA_.clear();
+    for (const Bar& b : barsScen_) {
+        barC_.emplace_back(x + c * b.x - s * b.y, y + s * b.x + c * b.y, b.z);
+        barA_.emplace_back(std::cos(b.yaw + yaw), std::sin(b.yaw + yaw), 0.0);
+        for (int j = 0; j < b.spheres; j++) obs_.push_back({0.0, 0.0, 0.0, 0.0});
+    }
+    barCExp_ = barC_;
+    barAExp_ = barA_;
+    for (int i = 0; i < numBars(); i++) rebuildBarSpheres(i);
+}
+
+void CoopScenario::setBarPose(int i, const Eigen::Vector3d& c, const Eigen::Vector3d& a)
+{
+    barC_[i] = c;
+    barA_[i] = a.normalized();
+    rebuildBarSpheres(i);
+}
+
+void CoopScenario::rebuildBarSpheres(int i)
+{
+    int first = numPosts();
+    for (int j = 0; j < i; j++) first += barsScen_[j].spheres;
+    const Bar& b = barsScen_[i];
+    const double s = b.length / b.spheres;                       // one piece of the bar per sphere
+    const double r = std::sqrt(b.radius * b.radius + 0.25 * s * s);   // covers the piece's whole cross-section
+    for (int j = 0; j < b.spheres; j++) {
+        const Eigen::Vector3d p = barC_[i] + barA_[i] * (-0.5 * b.length + s * (j + 0.5));
+        obs_[first + j] = {p.x(), p.y(), p.z(), r};
+    }
 }
 
 double CoopScenario::referenceDuration() const
