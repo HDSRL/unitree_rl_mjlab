@@ -498,12 +498,12 @@ static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, Coop
     bool ok = true;
     std::vector<Eigen::Vector3d> meas(scen.numPosts());   // x, y, top [m]
     for (int k = 0; k < scen.numPosts(); k++) {
-        const int id = cfg.obstacleIds[k];
+        const int id = cfg.obstacleIds[scen.postMocap(k) - 1];
         const MocapBody b = mc.body(id);
         const double ex = scen.obstacles()[k][0], ey = scen.obstacles()[k][1];
         const double etop = scen.obstacles()[k][2] + scen.obstacles()[k][3];   // scenario z = sphere centre: top = z + r
         if (!b.seen || !mc.fresh(id, now)) {
-            std::printf("[coop]   Obstacle_%d (mocap body %d): NOT TRACKED (expected at %.3f, %.3f)\n", k + 1, id, ex, ey);
+            std::printf("[coop]   Obstacle_%d (mocap body %d): NOT TRACKED (expected at %.3f, %.3f)\n", scen.postMocap(k), id, ex, ey);
             ok = false;
             continue;
         }
@@ -513,7 +513,7 @@ static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, Coop
         const bool far = off > scen.obstacleMaxOffsetM();
         const bool badTop = std::fabs(dtop) > scen.obstacleMaxHeightOffsetM();
         std::printf("[coop]   Obstacle_%d: measured (%.3f, %.3f) top %.3f, expected (%.3f, %.3f) top %.3f: %.1f cm off, "
-                    "top %+.1f cm%s%s\n", k + 1, meas[k].x(), meas[k].y(), meas[k].z(), ex, ey, etop, 100 * off,
+                    "top %+.1f cm%s%s\n", scen.postMocap(k), meas[k].x(), meas[k].y(), meas[k].z(), ex, ey, etop, 100 * off,
                     100 * dtop, far ? "  <-- TOO FAR" : "", badTop ? "  <-- HEIGHT" : "");
         if (far || badTop) ok = false;
     }
@@ -571,7 +571,7 @@ static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, Coop
 static void updateTrackedObstacles(const MocapReceiver& mc, const MocapConfig& cfg, CoopScenario& scen, double now)
 {
     for (int k = 0; k < scen.numPosts(); k++) {
-        const int id = cfg.obstacleIds[k];
+        const int id = cfg.obstacleIds[scen.postMocap(k) - 1];
         if (!mc.fresh(id, now)) continue;
         const MocapBody b = mc.body(id);
         const double x = scen.obstacles()[k][0], y = scen.obstacles()[k][1], z = scen.obstacles()[k][2];
@@ -991,8 +991,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     std::printf("Mocap: UDP port %d, bodies G1_A = %d, G1_B = %d, Payload = %d (%s)\n", mcfg.port, mcfg.id[0],
                 mcfg.id[1], mcfg.id[2], MOCAP_CONFIG);
     if (scen.obstaclesFromMocap()) {
-        // Posts are Obstacle_1..numPosts (scenario order); each bar names its own Obstacle_k.
-        int needed = scen.numPosts();
+        // Each post and each bar names its Obstacle_k (posts default to Obstacle_1..numPosts in scenario order).
+        int needed = 0;
+        for (int k = 0; k < scen.numPosts(); k++) needed = std::max(needed, scen.postMocap(k));
         for (int i = 0; i < scen.numBars(); i++) needed = std::max(needed, scen.bar(i).mocap);
         if (static_cast<int>(mcfg.obstacleIds.size()) < needed) {
             std::cerr << "The scenario takes Obstacle_1.." << needed << " from mocap but " << MOCAP_CONFIG
@@ -1000,15 +1001,17 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             return 1;
         }
         for (int i = 0; i < scen.numBars(); i++) {
-            if (scen.bar(i).mocap <= scen.numPosts()) {
-                std::cerr << "Bar " << i + 1 << " uses Obstacle_" << scen.bar(i).mocap << ", which is also post "
-                          << scen.bar(i).mocap << " of the scenario" << std::endl;
-                return 1;
+            for (int k = 0; k < scen.numPosts(); k++) {
+                if (scen.bar(i).mocap == scen.postMocap(k)) {
+                    std::cerr << "Bar " << i + 1 << " uses Obstacle_" << scen.bar(i).mocap << ", which is also post "
+                              << k + 1 << " of the scenario" << std::endl;
+                    return 1;
+                }
             }
         }
         std::printf("Mocap obstacles:");
-        if (scen.numPosts() > 0) std::printf(" posts Obstacle_1..%d = bodies", scen.numPosts());
-        for (int k = 0; k < scen.numPosts(); k++) std::printf(" %d", mcfg.obstacleIds[k]);
+        for (int k = 0; k < scen.numPosts(); k++)
+            std::printf(" post %d = Obstacle_%d = body %d;", k + 1, scen.postMocap(k), mcfg.obstacleIds[scen.postMocap(k) - 1]);
         for (int i = 0; i < scen.numBars(); i++)
             std::printf(" bar %d = Obstacle_%d = body %d;", i + 1, scen.bar(i).mocap, mcfg.obstacleIds[scen.bar(i).mocap - 1]);
         std::printf("\n");

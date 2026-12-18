@@ -82,19 +82,21 @@ def placer(scen):
 def scenario_block(scen):
     lines = ["    <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->"]
     T = placer(scen)
+    post_ids = ((scen.get("obstacles_mocap") or {}).get("posts")
+                or list(range(1, len(scen.get("obstacles", []) or []) + 1)))   # Obstacle_k of each post
     for i, o in enumerate(scen.get("obstacles", []) or []):
         x, y = T(o[0], o[1])
         z, r = o[2], o[3]
         hanging = len(o) > 4 and o[4] == 1
         if hanging:   # from its bottom (z - r) up to 2.2 m, like a lamp or beam from the ceiling
             bot = z - r
-            lines.append(f'    <geom name="obstacle_{i + 1}" type="cylinder" pos="{x:.3f} {y:.3f} {(bot + 2.2) / 2:.3f}" '
+            lines.append(f'    <geom name="obstacle_{post_ids[i]}" type="cylinder" pos="{x:.3f} {y:.3f} {(bot + 2.2) / 2:.3f}" '
                          f'size="{r:.3f} {(2.2 - bot) / 2:.3f}" rgba="0.18 0.30 0.78 0.55" contype="0" conaffinity="0"/>')
         else:         # a post from the floor up to the top of its sphere
             top = z + r
-            lines.append(f'    <geom name="obstacle_{i + 1}" type="cylinder" pos="{x:.3f} {y:.3f} {top / 2:.3f}" '
+            lines.append(f'    <geom name="obstacle_{post_ids[i]}" type="cylinder" pos="{x:.3f} {y:.3f} {top / 2:.3f}" '
                          f'size="{r:.3f} {top / 2:.3f}" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>')
-        lines.append(f'    <geom name="obstacle_{i + 1}_margin" type="cylinder" pos="{x:.3f} {y:.3f} 0.001" '
+        lines.append(f'    <geom name="obstacle_{post_ids[i]}_margin" type="cylinder" pos="{x:.3f} {y:.3f} 0.001" '
                      f'size="{r + BASE_MARGIN:.3f} 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>')
     syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])[2]
     n_posts = len(scen.get("obstacles", []) or [])

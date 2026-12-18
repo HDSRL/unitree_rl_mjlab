@@ -51,7 +51,21 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
-## 2026-12-18: two hanging bars repeated with Obstacle_3 inflated: completed, no clear contact
+## 2026-12-18 afternoon: three obstacles (two low bars + a post): command-monitor stop at the first bar
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-18_three_obstacles/` (README there). Obstacle_4 lowered to axis 0.98 m and
+  Obstacle_3 at 1.01 m: both too low to duck under (inflated to r 0.25); a new vertical post Obstacle_2 (top 0.58 m,
+  below the box). Scenario `stage9_here` (robots' actual start: Obstacle_4 on A's walking line).
+- 12:51: stopped at t = 38.6 s by the command monitor (A's palm 35-36 deg): A's body barrier kept A >= 38 cm from
+  Obstacle_4 and the NMPC turned A ~45 deg away to get around it while the box kept its heading -> palm twist. No
+  contact, no trip.
+- Sim findings of the afternoon: a low bar centred between the robots has no reactive way past (blocked -> turn ->
+  palm-twist stop); a bar the box ducks under + a blended -90 deg turn deadlocks (the trailing robot meets the bar's
+  end); a bar at box height makes the payload barrier's up/down push flip (box shake, 20 deg tilt); inflating a
+  bar's radius changes duck into swerve. Reactive passing works best with each bar either clearly above the box
+  (duck, straight) or clearly beside the path (dodge).
+
+## 2026-12-18: two hanging bars repeated with Obstacle_3 inflated: completed, no contact
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-18_two_bars_inflated/` (README there); calibration
   `calibration/mocap_2026-12-18/`.
@@ -62,7 +76,7 @@ What the numbers mean:
   hold, today a flick): a rate limit on the walking command in g1_ctrl would cover all three.
 - 11:58, `stage8_two_bars` (75 s walk, goal heading -90 deg) with **Obstacle_3's radius 0.25 m in the scenario**
   (real 0.125): **completed**, 1009/1009 solves, no monitor events. Obstacle_3 moved at most 0.8 cm (12-17: 6.3 cm):
-  no clear contact. B's body >= 36 cm from it (12-17: 26), palms >= 22 cm (9). Final 7 cm from the goal, heading
+  no contact (confirmed by the operator). B's body >= 36 cm from it (12-17: 26), palms >= 22 cm (9). Final 7 cm from the goal, heading
   -103 deg. Inflating an obstacle's radius in the scenario is a per-obstacle margin without a solver change.
 
 ## 2026-12-17 evening: two hanging bars, box turned -90 deg at the goal (completed, B's arm brushed a bar)

@@ -149,6 +149,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < nBodies; i++) { pkt[i] = UdpPacket{}; pkt[i].id = static_cast<uint32_t>(i); }
     for (int i = 0; i < 3; i++) used[i] = true;
     for (size_t k = 0; k < obstacles.size(); k++) {   // posts do not move: fixed pose, upright
+        if (obstacles[k].size() < 3) continue;        // no obstacle_K for this K in the scene (numbering gap)
         UdpPacket& p = pkt[3 + k];
         p.px = obstacles[k][0]; p.py = obstacles[k][1]; p.pz = obstacles[k][2];
         p.qw = 1.0;
@@ -165,7 +166,8 @@ int main(int argc, char** argv)
     uint64_t lastWorldSeq = 0;
     bool havePose = false;
     std::cout << "sim_mocap: G1_A, G1_B, Payload";
-    for (size_t k = 0; k < obstacles.size(); k++) std::cout << ", Obstacle_" << k + 1 << " (" << obstacles[k][0] << ", " << obstacles[k][1] << ")";
+    for (size_t k = 0; k < obstacles.size(); k++)
+        if (obstacles[k].size() >= 3) std::cout << ", Obstacle_" << k + 1 << " (" << obstacles[k][0] << ", " << obstacles[k][1] << ")";
     for (const auto& b : bars) std::cout << ", Obstacle_" << b.first << " = bar, marker end (" << b.second[0] << ", " << b.second[1] << ", " << b.second[2] << ")";
     for (const auto& m : motions)
         std::cout << ", bar_" << m.first << " MOVING (" << (m.second.axis == 0 ? "z" : m.second.axis == 1 ? "side" : "along")

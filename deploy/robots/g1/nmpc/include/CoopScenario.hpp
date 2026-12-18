@@ -86,6 +86,7 @@ private:
     bool obsTracked_ = false;          // false (static): measured once at the start; true: updated each step
     double obsMaxOffsetM_ = 0.10;      // no start if one is farther than this from where the scenario puts it
     double obsMaxHeightOffsetM_ = 0.05; // ... or if its measured top is farther than this from the scenario's
+    std::vector<int> postMocap_;       // post k is Motive body Obstacle_{postMocap_[k]} (default k + 1)
     // Paused reference (scenario key reference_pause: {start_m, stop_m, max_extra_s}): see referencePause().
     bool refPauseOn_ = false;
     double refPauseStartM_ = 0.10, refPauseStopM_ = 0.20, refPauseMaxExtraS_ = 60.0;
@@ -196,6 +197,8 @@ public:
     double referencePauseMaxExtraS() const { return refPauseOn_ ? refPauseMaxExtraS_ : 0.0; }
     int numObstacles() const { return static_cast<int>(obs_.size()); }   // posts + bar spheres
     int numPosts() const { return static_cast<int>(obsScen_.size()); }   // the file's obstacles: obs_[0 .. numPosts - 1]
+    // Post k's Motive body: Obstacle_{postMocap(k)} (obstacles_mocap posts: [k1, k2, ...]; default Obstacle_{k+1}).
+    int postMocap(int k) const { return k < static_cast<int>(postMocap_.size()) ? postMocap_[k] : k + 1; }
     // Bars (see the top of this file). Centre and axis in the world; expected = the scenario's, placed by setStart.
     int numBars() const { return static_cast<int>(barsScen_.size()); }
     const Bar& bar(int i) const { return barsScen_[i]; }

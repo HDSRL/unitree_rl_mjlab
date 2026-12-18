@@ -157,6 +157,14 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         }
         obsTracked_ = mode == "tracked";
         if (om["max_offset_m"]) obsMaxOffsetM_ = om["max_offset_m"].as<double>();
+        if (om["posts"]) {   // which Motive body Obstacle_k each post is, in the order of obstacles
+            postMocap_ = om["posts"].as<std::vector<int>>();
+            if (postMocap_.size() != obsScen_.size() ||
+                std::any_of(postMocap_.begin(), postMocap_.end(), [](int k) { return k < 1; })) {
+                std::cerr << "CoopScenario: obstacles_mocap posts needs one Obstacle number (>= 1) per obstacle" << std::endl;
+                exit(1);
+            }
+        }
         if (om["max_height_offset_m"]) obsMaxHeightOffsetM_ = om["max_height_offset_m"].as<double>();
         if (obsScen_.empty() && barsScen_.empty()) {
             std::cerr << "CoopScenario: obstacles_mocap without obstacles or bars" << std::endl;

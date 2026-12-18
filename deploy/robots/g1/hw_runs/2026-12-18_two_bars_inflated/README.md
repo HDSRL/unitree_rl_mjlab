@@ -13,7 +13,7 @@ Setup: mocap recalibrated today (`calibration/mocap_2026-12-18/`): G1_A re-creat
 | Time | Result |
 |---|---|
 | 11:48 (before the run, standing in Velocity) | robot A tripped: right ankle pitch (motor 10) 46.8 > 45 Nm for 11 ms after a forward stick flick to 0.8 m/s for ~0.2 s while repositioning; shared stop -> both Passive. A's loop was also more jittery than B's (data-log write up to 9.4 ms, 592 late wakes vs 64). Restarted |
-| 11:58:56 | **completed**: 1009/1009 solves (5 > 100 ms), no monitor events, both robots back to Velocity. Obstacle_3 moved at most 0.8 cm (12-17: 6.3 cm, the arm touch): **no clear contact**. B's body >= 36 cm from Obstacle_3's surface (12-17: 26), B's palms >= 22 cm (9). Box <= 32 cm behind the reference, heading within 14 deg of it; final 7 cm from the goal, heading -103 deg (goal -90: the trailing robot sits at Obstacle_3's end) |
+| 11:58:56 | **completed**: 1009/1009 solves (5 > 100 ms), no monitor events, both robots back to Velocity. Obstacle_3 moved at most 0.8 cm (12-17: 6.3 cm, the arm touch): **no contact** (confirmed by the operator). B's body >= 36 cm from Obstacle_3's surface (12-17: 26), B's palms >= 22 cm (9). Box <= 32 cm behind the reference, heading within 14 deg of it; final 7 cm from the goal, heading -103 deg (goal -90: the trailing robot sits at Obstacle_3's end) |
 
 Logs: coordinator `hw_stage8_two_bars_2026-12-18_11-58-56.csv.gz` (+ `_layout`, `_obstacles`), robots
 `coop_2026-12-18_11-58-52_a`, `coop_2026-12-18_11-58-51_b` (.csv.gz), coordinator output
