@@ -187,9 +187,10 @@ def compute(cfg, scen=None):
         out["bars_expected"] = {}
         yaw0 = np.radians(heading(out["Payload"]["R"]))
         for bar in scen.get("bars", []) or []:
-            x, y, z, yaw = bar["pose"]
+            x, y, z, yaw = bar["pose"][:4]
+            pit = np.radians(bar["pose"][4]) if len(bar["pose"]) > 4 else 0.0   # slanted bar: + = marker end up
             cen = np.array([b[0] + c * x - s * y, b[1] + s * x + c * y, z])
-            a = np.array([np.cos(np.radians(yaw) + yaw0), np.sin(np.radians(yaw) + yaw0), 0.0])
+            a = np.array([np.cos(pit) * np.cos(np.radians(yaw) + yaw0), np.cos(pit) * np.sin(np.radians(yaw) + yaw0), np.sin(pit)])
             out["bars_expected"][f"Obstacle_{bar.get('mocap')}"] = bar_geometry(cen, a, bar)
     return out
 

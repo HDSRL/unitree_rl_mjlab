@@ -41,6 +41,11 @@ if [ ! -f "$REPO/$SCENE" ] || [ ! -f "$YAML" ]; then
     exit 1
 fi
 TSIM=$(awk '/^tsim:/ {print $2}' "$YAML")       # run length of the scenario [s]
+# A paused reference (scenario reference_pause) may make the run up to max_extra_s longer (default 60 s).
+if grep -q "^reference_pause:" "$YAML"; then
+    EXTRA=$(grep "^reference_pause:" "$YAML" | sed -n 's/.*max_extra_s: *\([0-9.]*\).*/\1/p')
+    TSIM=$(awk -v a="$TSIM" -v b="${EXTRA:-60}" 'BEGIN {printf "%d", a + b + 0.5}')
+fi
 SHM_FILE=/dev/shm/multi_g1_sim_data_ipc_v5
 # Never next to real robots: the cleanup stops every g1_ctrl, and both sets would share the robot
 # a/b shared memory. Refuse if a g1_ctrl or a coordinator already runs on this PC.
@@ -125,7 +130,7 @@ sleep 5
 # Safety tests (coop_safety_tests.sh): shell lines run during the run (from the start on) and after it.
 [ -n "$COOP_TEST_DURING" ] && ( source "$COOP_TEST_DURING" ) &
 # Wait until the coordinator has finished the run (its summary line), refused the start, or exited,
-# at most TSIM + 40 s.
+# at most TSIM + 40 s (TSIM includes a paused reference's extra time).
 for ((i = 0; i < (TSIM + 40) * 2; i++)); do
     grep -q "^Solved" "$OUT/coordinator.log" && break
     grep -q "NO START" "$OUT/coordinator.log" && break

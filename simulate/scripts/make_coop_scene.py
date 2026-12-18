@@ -99,30 +99,31 @@ def scenario_block(scen):
     syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])[2]
     n_posts = len(scen.get("obstacles", []) or [])
     for i, b in enumerate(scen.get("bars", []) or []):
-        bx, by, bz, byaw = b["pose"]
+        bx, by, bz, byaw = b["pose"][:4]
+        pitch = math.radians(b["pose"][4]) if len(b["pose"]) > 4 else 0.0   # + = marker end up (slanted bar)
         L, r, n = b["length"], b["radius"], b.get("spheres", 6)
         k = b.get("mocap") or n_posts + i + 1
         if k <= n_posts:
             sys.exit(f"bar {i + 1}: mocap Obstacle_{k} is also post {k}")
         x, y = T(bx, by)
         yaw = math.radians(syaw + byaw)                  # direction centre -> marker end, in the world
-        ax, ay = math.cos(yaw), math.sin(yaw)
+        ax, ay, az = math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch)
         lines.append(f'    <geom name="bar_{k}" type="cylinder" pos="{x:.3f} {y:.3f} {bz:.3f}" size="{r:.3f} {L / 2:.3f}" '
-                     f'zaxis="{ax:.4f} {ay:.4f} 0" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>')
+                     f'zaxis="{ax:.4f} {ay:.4f} {az:.4f}" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>')
         mo = b.get("sim_motion")                         # sim only: sim_mocap moves the bar's mocap pose (not the picture)
         if mo:
             if mo.get("axis") not in ("z", "side", "along"):
                 sys.exit(f"bar {i + 1}: sim_motion axis is z, side or along")
             lines.append(f'    <!-- sim_motion bar_{k}: {mo["axis"]} {mo["amplitude"]} {mo["period"]} -->')
         for j, s_ in enumerate((-0.4 * L, 0.4 * L)):     # strings from the bar's top up to 2.2 m
-            sx, sy, top = x + s_ * ax, y + s_ * ay, bz + r
+            sx, sy, top = x + s_ * ax, y + s_ * ay, bz + s_ * az + r
             lines.append(f'    <geom name="bar_{k}_string_{j}" type="cylinder" pos="{sx:.3f} {sy:.3f} {(top + 2.2) / 2:.3f}" '
                          f'size="0.004 {(2.2 - top) / 2:.3f}" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>')
         sp = L / n                                         # the NMPC's spheres (CoopScenario::rebuildBarSpheres)
         rs = math.sqrt(r * r + 0.25 * sp * sp)
         for j in range(n):
             s_ = -L / 2 + sp * (j + 0.5)
-            lines.append(f'    <geom name="bar_{k}_cbf_{j}" type="sphere" pos="{x + s_ * ax:.3f} {y + s_ * ay:.3f} {bz:.3f}" '
+            lines.append(f'    <geom name="bar_{k}_cbf_{j}" type="sphere" pos="{x + s_ * ax:.3f} {y + s_ * ay:.3f} {bz + s_ * az:.3f}" '
                          f'size="{rs:.3f}" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>')
     # Reference path: dots every 0.2 m, a disc at every waypoint (bigger at the goal).
     pts = [T(*START)] + [T(w[0], w[1]) for w in scen["waypoints"]]

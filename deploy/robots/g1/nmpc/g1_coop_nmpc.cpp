@@ -403,6 +403,7 @@ static FkPalms g_fk;   // this cycle's FK palms (one coordinator thread; read by
 // This cycle's obstacle slots as sent to the solver (x, y, z, radius, active per slot), for the log:
 // tracked obstacles and bars move, so the _obstacles.csv of the start is not enough.
 static std::vector<double> g_obsPar(COOP_NOBS_PAR * COOP_NOBS_SLOTS, 0.0);
+static double g_refTime = 0.0;   // the reference clock this cycle (paused reference), for the log
 
 static void fkPalmsToWorld(const coopStatusIPC st[2], const simWorldIPC& w, FkPalms& fk)
 {
@@ -488,7 +489,7 @@ static void barFromMocap(const MocapBody& b, const CoopScenario::Bar& bar, doubl
 //   the scenario puts obstacle k, with its top within max_height_offset_m of the scenario's (top = marker z -
 //   obstacle_marker_above_top_m on hardware; the simulator sends the top). Then its x, y and height replace
 //   the scenario's (sphere centre z = top - radius; the radius stays).
-//   Bars: the bar's body (mocap: k) must be tracked, its axis within 15 deg of horizontal and 30 deg of the
+//   Bars: the bar's body (mocap: k) must be tracked, its axis pitch within 10 deg of the scenario's and 30 deg of the
 //   scenario's direction, its centre within max_offset_m (top view) and its axis height within
 //   max_height_offset_m of the scenario's. Then its pose replaces the scenario's (and its spheres follow).
 // Prints a line per obstacle and bar. False (no start) if one fails.
@@ -532,25 +533,26 @@ static bool latchObstacles(const MocapReceiver& mc, const MocapConfig& cfg, Coop
         barFromMocap(b, bar, cfg.obstacleMarkerAboveTop, barC[i], barA[i]);
         const Eigen::Vector3d& c = barC[i];
         const Eigen::Vector3d& a = barA[i];
-        const double tiltDeg = std::asin(std::min(1.0, std::fabs(a.z()))) * 180 / M_PI;
+        const double tiltDeg = std::asin(std::max(-1.0, std::min(1.0, a.z()))) * 180 / M_PI;   // + = marker end up
+        const double tiltExpDeg = std::asin(std::max(-1.0, std::min(1.0, ea.z()))) * 180 / M_PI;
         const double dirDeg = std::acos(std::max(-1.0, std::min(1.0, Eigen::Vector2d(a.x(), a.y()).normalized()
                                                                        .dot(Eigen::Vector2d(ea.x(), ea.y()).normalized())))) * 180 / M_PI;
         const double off = std::hypot(c.x() - ec.x(), c.y() - ec.y());
         const double dz = c.z() - ec.z();
-        const bool bad = tiltDeg > 15.0 || dirDeg > 30.0 || off > scen.obstacleMaxOffsetM() ||
+        const bool bad = std::fabs(tiltDeg - tiltExpDeg) > 10.0 || dirDeg > 30.0 || off > scen.obstacleMaxOffsetM() ||
                          std::fabs(dz) > scen.obstacleMaxHeightOffsetM();
         const Eigen::Vector3d e0 = c - 0.5 * bar.length * a, e1 = c + 0.5 * bar.length * a;
         std::printf("[coop]   bar %d (Obstacle_%d): centre (%.3f, %.3f) axis height %.3f (bottom %.3f), ends (%.2f, %.2f) - "
-                    "(%.2f, %.2f), axis %.0f deg from horizontal, %.0f deg from the scenario's; expected centre (%.3f, %.3f) "
+                    "(%.2f, %.2f), axis pitch %+.0f deg (expected %+.0f), %.0f deg from the scenario's direction; expected centre (%.3f, %.3f) "
                     "height %.3f: %.1f cm off, height %+.1f cm%s\n", i + 1, bar.mocap, c.x(), c.y(), c.z(),
-                    c.z() - bar.radius, e0.x(), e0.y(), e1.x(), e1.y(), tiltDeg, dirDeg, ec.x(), ec.y(), ec.z(), 100 * off,
+                    c.z() - bar.radius, e0.x(), e0.y(), e1.x(), e1.y(), tiltDeg, tiltExpDeg, dirDeg, ec.x(), ec.y(), ec.z(), 100 * off,
                     100 * dz, bad ? "  <-- NOT AS EXPECTED" : "");
         if (bad) ok = false;
     }
     if (!ok) {
         std::printf("[coop] NO START: obstacles from mocap: one is not tracked, more than %.1f cm from where the "
                     "scenario puts it (relative to the box), or its height more than %.1f cm from the scenario's (a bar "
-                    "also: axis > 15 deg from horizontal or > 30 deg from the scenario's direction). Check the Motive "
+                    "also: axis pitch > 10 deg from the scenario's or > 30 deg from its direction). Check the Motive "
                     "bodies, their placement and obstacle_marker_above_top_m (mocap.yaml).\n",
                     100 * scen.obstacleMaxOffsetM(), 100 * scen.obstacleMaxHeightOffsetM());
         return false;
@@ -667,6 +669,7 @@ static std::vector<std::string> simExtraNames()
     // The solver's obstacle slots this cycle (posts and bar spheres): centre, radius, active (1 = on).
     for (int l = 0; l < COOP_NOBS_SLOTS; l++)
         for (const char* a : {"x", "y", "z", "r", "on"}) n.push_back("obs" + std::to_string(l) + "_" + a);
+    n.push_back("ref_time");   // the reference clock (= t unless scenario reference_pause)
     return n;
 }
 
@@ -733,6 +736,7 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
     }
     e.push_back(g_mocapLog.ok);
     for (double v : g_obsPar) e.push_back(v);
+    e.push_back(g_refTime);
     return e;
 }
 
@@ -1036,6 +1040,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
     int steps = 0, solved = 0;
     std::vector<double> times;
     double tRun0 = 0.0;
+    double tRef = 0.0, tLast = 0.0;   // reference clock (paused reference) and the last cycle's t
     double nextPrint = 0.0;
     // Grasp monitor: the last palm commands sent while the grasp constraints held, and how many
     // NMPC cycles in a row they have been violated.
@@ -1339,6 +1344,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                         scen.resetSlots();
                         nmpc.reset();
                         tRun0 = now;
+                        tRef = 0.0;
+                        tLast = 0.0;
                         // Sim tests (scenario test_faults mocap_*): what OptiTrack could do to a body, timed
                         // from the start of the run.
                         for (const CoopScenario::Fault& f : scen.faults()) {
@@ -1356,6 +1363,29 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             }
         } else if (stage == RUN) {
             const double t = now - tRun0;
+            // Reference clock: with reference_pause it advances only while the box keeps up (top view, measured
+            // box vs the reference at the clock); otherwise it is t.
+            double refRate = 1.0;
+            {
+                double rNow[COOP_NREF];
+                scen.reference(tRef, rNow);
+                // Lag along the reference's direction of motion (top view); none while it stands still.
+                const double vx = rNow[12], vy = rNow[13], v = std::hypot(vx, vy);
+                const double err = (measOk && v > 0.01) ? std::max(0.0, ((rNow[0] - x[54]) * vx + (rNow[1] - x[55]) * vy) / v) : 0.0;
+                const double rate = scen.referenceRate(err);
+                refRate = rate;
+                const double tRefOld = tRef;
+                tRef += rate * std::max(0.0, t - tLast);
+                if (scen.referencePauseOn() && (tRef - tRefOld) < 0.5 * (t - tLast) && now >= nextPrint) {
+                    std::printf("[coop] t = %.1f s: box %.0f cm behind the reference: reference %s (its clock %.1f s)\n", t,
+                                100 * err, rate == 0.0 ? "paused" : "slowed", tRef);
+                    nextPrint = now + 1.0;
+                }
+                tLast = t;
+                g_refTime = tRef;
+            }
+            const bool refDone = tRef >= scen.tsim();
+            const bool refTimeout = scen.referencePauseOn() && t >= scen.tsim() + scen.referencePauseMaxExtraS();
             double slip = 0.0;
             const bool dropped = !hardware && boxDropped(nmpc.params(), world, slip);   // sim truth only
             if (!handsOkSet) {                 // first RUN cycle: the settled grasp commands
@@ -1376,8 +1406,11 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                                   (gPos > scen.graspMonitorPosM() || gRot > scen.graspMonitorRotDeg());
             if (measOk) graspViolations = violated ? graspViolations + 1 : 0;   // no news without a measurement
             const bool graspLost = graspViolations >= scen.graspMonitorCycles();
-            if (!bothIn || t >= scen.tsim() || dropped || graspLost || cmdLost || measLost) {
+            if (!bothIn || refDone || refTimeout || dropped || graspLost || cmdLost || measLost) {
                 if (!bothIn) std::cout << "[coop] a robot left CoopNMPC: stopping both" << std::endl;
+                if (refTimeout && !refDone)
+                    std::printf("[coop] t = %.1f s: the reference waited too long (its clock at %.1f of %.0f s): the box "
+                                "is blocked; NMPC stopped, robots stand and hold the hands\n", t, tRef, scen.tsim());
                 if (measLost)
                     std::printf("[coop] t = %.1f s: NO GOOD MEASUREMENT for %d cycles (%s): NMPC stopped, robots "
                                 "stand and hold the hands\n", t, measViolations, measWhy.c_str());
@@ -1392,7 +1425,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     hands[0] = handsOk[0];
                     hands[1] = handsOk[1];
                 }
-                scen.reference(t, ref0);
+                scen.reference(tRef, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, -1, 0.0, 0, x, nullptr, h.data(), 0.0, ref0, e.data());
@@ -1407,7 +1440,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     hands[r] = handsOk[r];
                     publish(r, COOP_PHASE_RUN, zero, hands[r]);
                 }
-                scen.reference(t, ref0);
+                scen.reference(tRef, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const double u00[COOP_NU] = {};
                 const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
@@ -1421,7 +1454,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     hands[r] = handsOk[r];
                     publish(r, COOP_PHASE_RUN, zero, hands[r]);
                 }
-                scen.reference(t, ref0);
+                scen.reference(tRef, ref0);
                 nmpc.barriers(x, obs, h.data());
                 const double u00[COOP_NU] = {};
                 const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
@@ -1429,7 +1462,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
             } else {
                 // Steps 2-4 of Sec. 9.1: solve from the measurement, apply u*_0 and the hand
                 // poses predicted for the next node.
-                scen.referenceHorizon(t, P.Ts, P.N, ref);
+                scen.referenceHorizon(tRef, P.Ts, P.N, refRate, ref);   // the horizon runs at the clock's rate
                 if (scen.obstaclesFromMocap() && scen.obstaclesTracked())
                     updateTrackedObstacles(mocap, mcfg, scen, now);   // moving obstacles: latest mocap x, y
                 scen.updateSlots(x, obs);              // nearest obstacles to the formation
@@ -1499,7 +1532,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 double xp[COOP_NX];
                 nmpc.model(x, u0, xp);
                 nmpc.barriers(x, obs, h.data());
-                scen.reference(t, ref0);
+                scen.reference(tRef, ref0);
                 const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
                 log.write(t, !ok ? 0 : (why.empty() ? 1 : 3), nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0,
                           h.data(), nmpc.graspResidualInf(xp), ref0, e.data());
@@ -1509,8 +1542,9 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     double pe, re;
                     palmError(x, logWorld, scen, PALM_CONTACT, pe, re);
                     std::printf("t = %5.1f s | solve %4.0f ms | min h = %+.3f | payload (%.2f, %.2f, %.3f) | "
-                                "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm\n",
-                                t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe);
+                                "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm%s\n",
+                                t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe,
+                                scen.referencePauseOn() ? (" | reference clock " + std::to_string(tRef).substr(0, 5) + " s").c_str() : "");
                     nextPrint = now + 2.0;
                 }
             }

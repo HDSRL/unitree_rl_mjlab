@@ -60,18 +60,18 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             obsScen_.push_back({v[0], v[1], v[2], v[3]});
         }
     }
-    // Bars: {pose: [x, y, z, yaw_deg], length, radius, spheres (default 6), mocap (Obstacle_k, default 0)}
+    // Bars: {pose: [x, y, z, yaw_deg(, pitch_deg)], length, radius, spheres (default 6), mocap (Obstacle_k, default 0)}
     if (root["bars"]) {
         for (const auto& b : root["bars"]) {
             const std::vector<double> p = b["pose"] ? b["pose"].as<std::vector<double>>() : std::vector<double>{};
-            Bar bar{0, 0, 0, 0, b["length"] ? b["length"].as<double>() : 0.0, b["radius"] ? b["radius"].as<double>() : 0.0,
+            Bar bar{0, 0, 0, 0, 0, b["length"] ? b["length"].as<double>() : 0.0, b["radius"] ? b["radius"].as<double>() : 0.0,
                     b["spheres"] ? b["spheres"].as<int>() : 6, b["mocap"] ? b["mocap"].as<int>() : 0};
-            if (p.size() != 4 || bar.length <= 0.0 || bar.radius <= 0.0 || bar.spheres < 1 || bar.mocap < 0) {
-                std::cerr << "CoopScenario: each bar is {pose: [x, y, z, yaw_deg], length > 0, radius > 0, "
+            if ((p.size() != 4 && p.size() != 5) || bar.length <= 0.0 || bar.radius <= 0.0 || bar.spheres < 1 || bar.mocap < 0) {
+                std::cerr << "CoopScenario: each bar is {pose: [x, y, z, yaw_deg(, pitch_deg)], length > 0, radius > 0, "
                              "spheres >= 1, mocap: k (Obstacle_k, optional)}" << std::endl;
                 exit(1);
             }
-            bar.x = p[0]; bar.y = p[1]; bar.z = p[2]; bar.yaw = p[3] * deg;
+            bar.x = p[0]; bar.y = p[1]; bar.z = p[2]; bar.yaw = p[3] * deg; bar.pitch = p.size() > 4 ? p[4] * deg : 0.0;
             barsScen_.push_back(bar);
         }
     }
@@ -169,6 +169,16 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             }
         }
     }
+    if (const YAML::Node rp = root["reference_pause"]) {
+        refPauseOn_ = true;
+        if (rp["start_m"]) refPauseStartM_ = rp["start_m"].as<double>();
+        if (rp["stop_m"]) refPauseStopM_ = rp["stop_m"].as<double>();
+        if (rp["max_extra_s"]) refPauseMaxExtraS_ = rp["max_extra_s"].as<double>();
+        if (refPauseStartM_ <= 0.0 || refPauseStopM_ <= refPauseStartM_ || refPauseMaxExtraS_ < 0.0) {
+            std::cerr << "CoopScenario: reference_pause needs 0 < start_m < stop_m and max_extra_s >= 0" << std::endl;
+            exit(1);
+        }
+    }
     if (const YAML::Node gm = root["grasp_monitor"]) {
         if (gm["enabled"]) graspMonOn_ = gm["enabled"].as<bool>();
         if (gm["pos_m"]) graspMonPosM_ = gm["pos_m"].as<double>();
@@ -198,9 +208,9 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     for (int i = 0; i < numBars(); i++) {
         const Bar& b = barsScen_[i];
         const double s = b.length / b.spheres;
-        std::printf("  bar %d: %.2f m long, radius %.3f m, centre (%.2f, %.2f) axis height %.2f m, yaw %.0f deg (scenario "
+        std::printf("  bar %d: %.2f m long, radius %.3f m, centre (%.2f, %.2f) axis height %.2f m, yaw %.0f deg, pitch %.0f deg (scenario "
                     "frame); %d spheres of radius %.3f m every %.3f m%s\n", i + 1, b.length, b.radius, b.x, b.y, b.z,
-                    b.yaw * 180 / M_PI, b.spheres, std::sqrt(b.radius * b.radius + 0.25 * s * s), s,
+                    b.yaw * 180 / M_PI, b.pitch * 180 / M_PI, b.spheres, std::sqrt(b.radius * b.radius + 0.25 * s * s), s,
                     obsMocap_ ? (" from mocap body Obstacle_" + std::to_string(b.mocap)).c_str() : "");
     }
     if (graspZero_ == "fk")
@@ -216,6 +226,10 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                     cmdBoxMin_[2], cmdBoxMax_[2], cmdRotDeg_, cmdCycles_);
     else
         std::printf("  command monitor: OFF\n");
+    if (refPauseOn_)
+        std::printf("  reference pauses while the box is behind it: full speed within %.0f cm, stopped beyond %.0f cm "
+                    "(top view); at most %.0f s longer than planned\n", 100 * refPauseStartM_, 100 * refPauseStopM_,
+                    refPauseMaxExtraS_);
     for (const Fault& f : faults_)
         std::printf("  TEST FAULT at t = %.1f s: %s, hand %d, body %d, size %.2f, %.2f s\n", f.t, f.kind.c_str(),
                     f.hand, f.body, f.size, f.duration);
@@ -234,7 +248,8 @@ void CoopScenario::setStart(double x, double y, double z, double yaw)
     barC_.clear(); barA_.clear();
     for (const Bar& b : barsScen_) {
         barC_.emplace_back(x + c * b.x - s * b.y, y + s * b.x + c * b.y, b.z);
-        barA_.emplace_back(std::cos(b.yaw + yaw), std::sin(b.yaw + yaw), 0.0);
+        barA_.emplace_back(std::cos(b.pitch) * std::cos(b.yaw + yaw), std::cos(b.pitch) * std::sin(b.yaw + yaw),
+                           std::sin(b.pitch));
         for (int j = 0; j < b.spheres; j++) obs_.push_back({0.0, 0.0, 0.0, 0.0});
     }
     barCExp_ = barC_;
@@ -308,6 +323,16 @@ void CoopScenario::referenceHorizon(double t, double Ts, int N, std::vector<doub
     ref.assign(COOP_NREF * (N + 1), 0.0);
     for (int k = 0; k <= N; k++) {
         reference(t + k * Ts, ref.data() + COOP_NREF * k);
+    }
+}
+
+void CoopScenario::referenceHorizon(double t, double Ts, int N, double rate, std::vector<double>& ref) const
+{
+    ref.assign(COOP_NREF * (N + 1), 0.0);
+    for (int k = 0; k <= N; k++) {
+        double* r = ref.data() + COOP_NREF * k;
+        reference(t + k * Ts * rate, r);
+        for (int i = 12; i < 18; i++) r[i] *= rate;   // the feed-forward velocity slows with the clock
     }
 }
 

@@ -32,9 +32,10 @@ class CoopScenario
 {
 public:
     // A bar in the scenario frame: centre x, y, axis height z [m], yaw [rad] of the direction from the
-    // centre to the bar's MARKER END (the end its Motive markers are on), length, radius [m], spheres,
-    // and the Motive body that tracks it (mocap: k = Obstacle_k, 1-based; 0 = none).
-    struct Bar { double x, y, z, yaw, length, radius; int spheres; int mocap; };
+    // centre to the bar's MARKER END (the end its Motive markers are on), pitch [rad] of that direction
+    // (+ = the marker end higher: a slanted bar), length, radius [m], spheres, and the Motive body that
+    // tracks it (mocap: k = Obstacle_k, 1-based; 0 = none).
+    struct Bar { double x, y, z, yaw, pitch, length, radius; int spheres; int mocap; };
 private:
     std::vector<Bar> barsScen_;        // as in the file
     std::vector<Eigen::Vector3d> barC_, barA_;        // world: centre and unit axis (toward the marker end)
@@ -85,6 +86,9 @@ private:
     bool obsTracked_ = false;          // false (static): measured once at the start; true: updated each step
     double obsMaxOffsetM_ = 0.10;      // no start if one is farther than this from where the scenario puts it
     double obsMaxHeightOffsetM_ = 0.05; // ... or if its measured top is farther than this from the scenario's
+    // Paused reference (scenario key reference_pause: {start_m, stop_m, max_extra_s}): see referencePause().
+    bool refPauseOn_ = false;
+    double refPauseStartM_ = 0.10, refPauseStopM_ = 0.20, refPauseMaxExtraS_ = 60.0;
 public:
     // Sim test only: corrupt the NMPC's command at time t of RUN, to test the command monitor.
     //   jump     palm target of `hand` moved `size` m down, for `duration` s
@@ -155,6 +159,8 @@ public:
     void reference(double t, double ref[COOP_NREF]) const;
     // At t, t + Ts, ..., t + N Ts (18 x (N+1), column after column).
     void referenceHorizon(double t, double Ts, int N, std::vector<double>& ref) const;
+    // ... with the reference clock running at `rate` (paused reference): nodes at t + k Ts rate, velocities x rate.
+    void referenceHorizon(double t, double Ts, int N, double rate, std::vector<double>& ref) const;
 
     // Put the obstacles nearest to the formation in the slots and write the solver's obstacle
     // parameters (COOP_NOBS_PAR per slot). "Nearest": to the closest of the payload and the two
@@ -173,6 +179,21 @@ public:
     bool obstaclesTracked() const { return obsTracked_; }
     double obstacleMaxOffsetM() const { return obsMaxOffsetM_; }
     double obstacleMaxHeightOffsetM() const { return obsMaxHeightOffsetM_; }
+    // Paused reference: the coordinator runs the reference on its own clock, which advances at full speed while
+    // the box lags the reference by less than start_m ALONG its direction of motion (top view), slower in between,
+    // and stops beyond stop_m: a blocked box makes the reference wait instead of running ahead. Sideways offsets and
+    // heights do not count (a sideways dodge or a duck does not pause it); while the reference stands still (holds)
+    // the clock always runs. The NMPC's whole horizon runs at the same rate.
+    // The run ends when that clock reaches the end of the run, or after max_extra_s more seconds than planned.
+    bool referencePauseOn() const { return refPauseOn_; }
+    // Fraction of real time the reference clock advances, for a box this far (top view) from the reference.
+    double referenceRate(double errM) const
+    {
+        if (!refPauseOn_ || errM <= refPauseStartM_) return 1.0;
+        if (errM >= refPauseStopM_) return 0.0;
+        return (refPauseStopM_ - errM) / (refPauseStopM_ - refPauseStartM_);
+    }
+    double referencePauseMaxExtraS() const { return refPauseOn_ ? refPauseMaxExtraS_ : 0.0; }
     int numObstacles() const { return static_cast<int>(obs_.size()); }   // posts + bar spheres
     int numPosts() const { return static_cast<int>(obsScen_.size()); }   // the file's obstacles: obs_[0 .. numPosts - 1]
     // Bars (see the top of this file). Centre and axis in the world; expected = the scenario's, placed by setStart.

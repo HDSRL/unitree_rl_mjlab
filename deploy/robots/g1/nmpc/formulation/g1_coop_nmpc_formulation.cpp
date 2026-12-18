@@ -307,7 +307,18 @@ int main()
     SX Re = mtimes(Rod.T(), S.Ro);
     SX eo = SX::vertcat({S.po - pod, 0.5 * vee(Re - Re.T())});   // smooth Log approximation
     SX lx = 0;
-    for (int k = 0; k < 6; k++) lx += P.Qo[k] * eo(k) * eo(k);
+    if (P.rotErrTrace) {
+        // Position as before; orientation by the angle: Qo_rot (3 - tr Re) = Qo_rot 2 (1 - cos theta), which grows
+        // all the way to 180 deg (the vee form is sin^2 theta: zero again at 180 deg). See coop_nmpc_params.hpp.
+        if (P.Qo[3] != P.Qo[4] || P.Qo[3] != P.Qo[5]) {
+            std::cerr << "rotErrTrace needs equal rotation weights Qo[3..5]" << std::endl;
+            exit(1);
+        }
+        for (int k = 0; k < 3; k++) lx += P.Qo[k] * eo(k) * eo(k);
+        lx += P.Qo[3] * (3 - (Re(0, 0) + Re(1, 1) + Re(2, 2)));
+    } else {
+        for (int k = 0; k < 6; k++) lx += P.Qo[k] * eo(k) * eo(k);
+    }
     SX du_o = uo - uod;
     SX lu = P.Wo * mtimes(du_o.T(), du_o);
     for (int h = 0; h < 4; h++) {

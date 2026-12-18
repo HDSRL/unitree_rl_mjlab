@@ -78,6 +78,7 @@ struct CoopNMPCParams
 
     // Cost weights (diagonals)
     double Qo[6];
+    bool rotErrTrace;   // payload orientation cost: true = Qo_rot (3 - tr Re), false = the advisor's |0.5 vee(Re - Re^T)|^2
     double Wo;          // Wo = Wo * eye(6)
     double Qh[6];       // per-hand manipulation error weight
     double WB[3];
@@ -188,6 +189,12 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     const double Qo[6] = {40, 40, 40, 10, 10, 10};
     const double Qh[6] = {5, 5, 5, 0.5, 0.5, 0.5};
     for (int i = 0; i < 6; i++) { P.Qo[i] = Qo[i]; P.Qh[i] = Qh[i]; }
+    // Payload orientation error. The advisor's 0.5 vee(Re - Re^T) is sin(theta) times the axis: its cost is
+    // largest at 90 deg and ZERO at 180 deg, so a formation blocked by an obstacle could turn the box 180 deg
+    // for free (sims and hardware of 2026-12-16 / 17). 3 - tr(Re) = 2 (1 - cos theta) for a turn theta about one
+    // axis: the same as theta^2 for small turns (same tuning), largest at 180 deg. Needs all three rotation
+    // weights equal (it weights the angle, not each axis). 2026-12-17.
+    P.rotErrTrace = true;
     P.Wo = 0.05;
     P.WB[0] = 0.2; P.WB[1] = 0.2; P.WB[2] = 0.2;
     P.WH = 0.01;
