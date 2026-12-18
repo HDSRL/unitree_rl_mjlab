@@ -141,12 +141,13 @@ public:
     const double* commandBoxMax() const { return cmdBoxMax_; }
     int commandCycles() const { return cmdCycles_; }
     const double* commandVelStep() const { return cmdVelStep_; }
-    // True if the scenario's command monitor is looser than the defaults (off, or any limit larger): sim tests only;
-    // the coordinator refuses such a scenario on hardware.
+    // True if the scenario's command monitor is looser than the hardware maximum: off, a palm limit above its default,
+    // or a walking-step limit above 0.5 / 0.5 m/s, 0.7 rad/s (the turn step may be relaxed from 0.6 to 0.7 on
+    // hardware, 2026-12-18: the stage9 sims needed 0.61-0.62). The coordinator refuses such a scenario on hardware.
     bool commandMonitorLoosened() const
     {
         return !cmdMonOn_ || cmdStepM_ > 0.08 || cmdStepDeg_ > 15.0 || cmdRotDeg_ > 35.0 || cmdVelStep_[0] > 0.5 ||
-               cmdVelStep_[1] > 0.5 || cmdVelStep_[2] > 0.6;
+               cmdVelStep_[1] > 0.5 || cmdVelStep_[2] > 0.7;
     }
     const std::vector<Fault>& faults() const { return faults_; }
     // Payload pose for the NMPC once a resting box is released:

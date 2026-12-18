@@ -238,7 +238,7 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
     if (cmdMonOn_)
         std::printf("  command monitor%s: walking step <= %.2f / %.2f m/s, %.2f rad/s; palm step <= %.0f cm / %.0f deg, palm in x [%.2f %.2f] |y| [%.2f %.2f] "
                     "z [%.2f %.2f] m, <= %.0f deg from the carry pose; %d bad in a row stop\n",
-                    commandMonitorLoosened() ? " (LOOSENED: sim only)" : "", cmdVelStep_[0], cmdVelStep_[1], cmdVelStep_[2],
+                    commandMonitorLoosened() ? " (LOOSENED: sim only)" : (cmdVelStep_[2] > 0.6 ? " (turn step relaxed)" : ""), cmdVelStep_[0], cmdVelStep_[1], cmdVelStep_[2],
                     100 * cmdStepM_, cmdStepDeg_, cmdBoxMin_[0], cmdBoxMax_[0], cmdBoxMin_[1], cmdBoxMax_[1],
                     cmdBoxMin_[2], cmdBoxMax_[2], cmdRotDeg_, cmdCycles_);
     else

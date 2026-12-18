@@ -1675,8 +1675,8 @@ int main(int argc, char** argv)
                         100 * noise.bias[hh][1], 100 * noise.bias[hh][2]);
     }
     if (hardware && scen.commandMonitorLoosened()) {
-        std::cerr << "--hardware: this scenario loosens the command monitor (off, or a limit above its default): sim tests "
-                     "only" << std::endl;
+        std::cerr << "--hardware: this scenario loosens the command monitor beyond the hardware maximum (off, a palm limit "
+                     "above its default, or a walking step above 0.5 / 0.5 m/s, 0.7 rad/s): sim tests only" << std::endl;
         return 1;
     }
     if (hardware && (noise.on() || !scen.faults().empty())) {

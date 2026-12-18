@@ -51,7 +51,7 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
-## 2026-12-18 afternoon: three obstacles (two low bars + a post): command-monitor stop at the first bar
+## 2026-12-18 afternoon: three obstacles (two low bars + a post): stopped at 12:51, completed at 13:28 with the palm constraint
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-18_three_obstacles/` (README there). Obstacle_4 lowered to axis 0.98 m and
   Obstacle_3 at 1.01 m: both too low to duck under (inflated to r 0.25); a new vertical post Obstacle_2 (top 0.58 m,
@@ -59,6 +59,11 @@ What the numbers mean:
 - 12:51: stopped at t = 38.6 s by the command monitor (A's palm 35-36 deg): A's body barrier kept A >= 38 cm from
   Obstacle_4 and the NMPC turned A ~45 deg away to get around it while the box kept its heading -> palm twist. No
   contact, no trip.
+- NMPC palm-orientation constraint added (each palm <= 25 deg from the carry pose relative to its robot, d268550): the
+  NMPC can no longer plan the palm twists the monitor stops. 13:28 stage9_here (re-measured start; turn-step monitor
+  limit 0.7, not needed: largest turn change 0.43): **completed**, 1110/1110 solves, no monitor events, final 12 cm /
+  -105 deg; swerve around Obstacle_4 with A and the box turning together (box <= 61 cm behind, 42 deg off the
+  reference); no contact (bars moved <= 1 cm; bodies >= 38 cm from both bars).
 - Sim findings of the afternoon: a low bar centred between the robots has no reactive way past (blocked -> turn ->
   palm-twist stop); a bar the box ducks under + a blended -90 deg turn deadlocks (the trailing robot meets the bar's
   end); a bar at box height makes the payload barrier's up/down push flip (box shake, 20 deg tilt); inflating a
