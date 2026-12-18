@@ -79,6 +79,8 @@ struct CoopNMPCParams
     // Cost weights (diagonals)
     double Qo[6];
     bool rotErrTrace;   // payload orientation cost: true = Qo_rot (3 - tr Re), false = the advisor's |0.5 vee(Re - Re^T)|^2
+    double palmMaxDeg;  // each palm's orientation relative to its robot's heading: at most this from the carry pose (0 = off)
+    double betaPalm;    // decay rate of that constraint (like the barriers' beta)
     double Wo;          // Wo = Wo * eye(6)
     double Qh[6];       // per-hand manipulation error weight
     double WB[3];
@@ -195,6 +197,14 @@ inline CoopNMPCParams defaultCoopNMPCParams()
     // axis: the same as theta^2 for small turns (same tuning), largest at 180 deg. Needs all three rotation
     // weights equal (it weights the angle, not each axis). 2026-12-17.
     P.rotErrTrace = true;
+    // Palm orientation limit (2026-12-18): the command monitor stops the run when a palm target is more than 35 deg
+    // from the carry pose in its robot's heading frame; the NMPC planned such twists when a robot turned away from
+    // the box (to get around an obstacle) and the monitor could only refuse them. Now the NLP keeps each palm's
+    // rotation relative to its pelvis (R_B^T R_H, identity at the carry pose) within palmMaxDeg, as a decaying
+    // constraint (h(x+) >= (1 - betaPalm) h(x), h = tr(R_B^T R_H) - 1 - 2 cos(palmMaxDeg)). 25 deg leaves room for
+    // the measured grasp-zeroing offsets (up to ~10 deg) under the monitor's 35.
+    P.palmMaxDeg = 25.0;
+    P.betaPalm = 0.3;
     P.Wo = 0.05;
     P.WB[0] = 0.2; P.WB[1] = 0.2; P.WB[2] = 0.2;
     P.WH = 0.01;

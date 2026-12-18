@@ -1,0 +1,40 @@
+# SIM ONLY (2026-12-18): stage9_here with the command monitor's walking-step limit relaxed (0.5/0.5/0.6 -> 2.0 per
+# step) to see what the NMPC does after the turn-command jump that stopped the 13:06 sim. The coordinator refuses this
+# scenario on hardware (command monitor loosened).
+# HARDWARE 2026-12-18 ~12:50 (re-measured from the box on the hands): stage9_three from where the robots stood (midpoint room (-1.79, 0.19), -88 deg) instead of
+# the planned (-1.90, -0.35): Obstacle_4 is then on A's walking line (bigger swerve: NMPC-only check 34 deg off the
+# reference heading, box 49 cm behind; completed). Obstacles as measured relative to that start, same room goal.
+# Stage 9 (2026-12-18), THREE OBSTACLES, start shifted toward room -y (asymmetric): the box strapped on, raised to
+# 0.90 m and carried along a straight timed reference to the same room goal as stage8 (about (1.76, 0.0)), heading
+# -90 deg at the goal, slow (peak ~0.08 m/s); no return. Reactive only:
+#   Obstacle_4  low bar (axis 0.98, at arm height; inflated to r 0.25) ~1.07 m to A's side of the start line: A passes
+#               beside it, a small dodge.
+#   Obstacle_2  vertical post (top 0.58 m, r 0.125: below the box and the hands, only the bodies avoid it), far on
+#               A's side: with this start it does not come close.
+#   Obstacle_3  bar over the path at its real height (axis 1.01 m), inflated to r 0.25: the box cannot duck under it;
+#               in sim the formation swerves around it (12:27 sim, with it at 1.21 + r 0.25).
+# Measured 2026-12-18 ~12:20 from Motive (room): Obstacle_4 centre (-0.835, 0.756) z 0.977; Obstacle_3 centre
+# (0.889, -0.191) z 1.010; Obstacle_2 markers (0.485, 1.930, 0.600) -> top 0.58. Planned start: box at room
+# (-1.90, -0.35), heading -88 deg (A at y ~0.18, B at y ~-0.88): re-measure against the real start before a run.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+command_monitor: {vel_step: [2.0, 2.0, 2.0]}   # LOOSENED (sim only)
+obstacles_mocap: {mode: tracked, max_offset_m: 0.15, max_height_offset_m: 0.05, posts: [2]}   # the post is Obstacle_2
+tsim: 112
+waypoints:
+  - [0.0,   0.0,  0.85,  0,  0, 0,  4]     # settle at the hold height
+  - [0.0,   0.0,  0.90,  0,  0, 0,  5]     # raise the box 5 cm
+  - [0.048, 3.541, 0.90,  0,  0, -90, 86]   # to the goal (room ~(1.76, 0.0)), heading -90 deg there (peak ~0.08 m/s)
+  - [0.048, 3.541, 0.90,  0,  0, -90,  5]   # pause
+  - [0.048, 3.541, 0.85,  0,  0, -90,  5]   # lower to 0.85 m
+  - [0.048, 3.541, 0.85,  0,  0, -90,  4]   # hold
+obstacles:   # posts [x, y, z = top - r, r]
+  - [-1.842, 2.597, 0.456, 0.125]   # Obstacle_2: vertical post, top 0.581 m (moved to room (0.886, 1.925), 12:35)
+bars:   # pose [x, y, axis z, yaw_deg (centre -> marker end), pitch_deg] in the scenario frame
+  - {pose: [-0.612, 0.921, 0.977, 91, 1], length: 0.61, radius: 0.25, spheres: 4, mocap: 4}    # low, A's side: dodge (inflated)
+  - {pose: [0.272, 2.678, 1.009, 90, 0], length: 0.61, radius: 0.25, spheres: 4, mocap: 3}    # over the path, real height 1.01 (no duck): swerve around; inflated to 0.25

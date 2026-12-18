@@ -299,6 +299,17 @@ int main()
     Function Hf("Hf", {x, obsPar}, {hvec});
     const int nh = static_cast<int>(beta.size());
 
+    // Palm orientation: h_h = tr(R_B^T R_H) - 1 - 2 cos(palmMaxDeg) >= 0 <=> palm h within palmMaxDeg of the carry pose
+    // (R_B^T R_H = identity there; the commanded palm is R_B^T R_H times the constant palm tilt, the same angle).
+    std::vector<SX> hpParts;
+    for (int h = 0; h < 4; h++) {
+        SX pB, RB;
+        pelvis(S.b[P.rob[h]], P.zbar[P.rob[h]], pB, RB);
+        SX Rrel = mtimes(RB.T(), S.RH[h]);
+        hpParts.push_back(Rrel(0, 0) + Rrel(1, 1) + Rrel(2, 2) - 1 - 2 * std::cos(P.palmMaxDeg * M_PI / 180.0));
+    }
+    Function Hp("Hp", {x}, {SX::vertcat(hpParts)});
+
     // ------------------------------------------------ 6) Stage and terminal costs (25-26, 36)
     SX ref = SX::sym("ref", COOP_NREF);    // [po_d(3); vec(Ro_d)(9); uo_d(6)]
     SX pod = ref(Slice(0, 3));
@@ -403,6 +414,12 @@ int main()
         for (int j = 0; j < nh; j++) cbf(j) = (1 - beta[j]) * hk(j) - hk1(j);
         g.push_back(cbf);
         for (int j = 0; j < nh; j++) { lbg.push_back(-inf); ubg.push_back(0); }
+        // Palm orientation limit (coop_nmpc_params.hpp palmMaxDeg): each palm within palmMaxDeg of the carry pose,
+        // relative to its robot's heading, as h(x_{k+1}) >= (1 - betaPalm) h(x_k).
+        if (P.palmMaxDeg > 0.0) {
+            g.push_back(Hp(std::vector<SX>{xk})[0] * (1 - P.betaPalm) - Hp(std::vector<SX>{X(Slice(), k + 1)})[0]);
+            for (int h = 0; h < 4; h++) { lbg.push_back(-inf); ubg.push_back(0); }
+        }
     }
     J += P.wT * Lx(std::vector<SX>{X(Slice(), N), REF(Slice(), N)})[0];
 

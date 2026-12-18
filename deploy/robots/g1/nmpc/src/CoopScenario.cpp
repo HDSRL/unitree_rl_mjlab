@@ -122,6 +122,14 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         if (cm["step_deg"]) cmdStepDeg_ = cm["step_deg"].as<double>();
         if (cm["rot_deg"]) cmdRotDeg_ = cm["rot_deg"].as<double>();
         if (cm["cycles"]) cmdCycles_ = cm["cycles"].as<int>();
+        if (cm["vel_step"]) {   // [vx, vy, wz] per NMPC step
+            const std::vector<double> v = cm["vel_step"].as<std::vector<double>>();
+            if (v.size() != 3) {
+                std::cerr << "CoopScenario: command_monitor vel_step needs 3 numbers (vx, vy, wz per step)" << std::endl;
+                exit(1);
+            }
+            for (int i = 0; i < 3; i++) cmdVelStep_[i] = v[i];
+        }
         for (const char* key : {"box_min", "box_max"}) {
             if (!cm[key]) continue;
             const std::vector<double> v = cm[key].as<std::vector<double>>();
@@ -228,8 +236,9 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
         std::printf("  grasp zeroing: commanded palms (old); no start if a palm is > %.1f cm or %.0f deg from its "
                     "nominal grasp\n", 100 * graspStartPosM(), graspStartRotDeg());
     if (cmdMonOn_)
-        std::printf("  command monitor: palm step <= %.0f cm / %.0f deg, palm in x [%.2f %.2f] |y| [%.2f %.2f] "
+        std::printf("  command monitor%s: walking step <= %.2f / %.2f m/s, %.2f rad/s; palm step <= %.0f cm / %.0f deg, palm in x [%.2f %.2f] |y| [%.2f %.2f] "
                     "z [%.2f %.2f] m, <= %.0f deg from the carry pose; %d bad in a row stop\n",
+                    commandMonitorLoosened() ? " (LOOSENED: sim only)" : "", cmdVelStep_[0], cmdVelStep_[1], cmdVelStep_[2],
                     100 * cmdStepM_, cmdStepDeg_, cmdBoxMin_[0], cmdBoxMax_[0], cmdBoxMin_[1], cmdBoxMax_[1],
                     cmdBoxMin_[2], cmdBoxMax_[2], cmdRotDeg_, cmdCycles_);
     else

@@ -803,7 +803,7 @@ static std::string commandProblem(const double u0[COOP_NU], const coopCommandIPC
     char why[200];
     fatal = false;
     const char* uName[3] = {"vx", "vy", "wz"};
-    const double uStepMax[3] = {0.5, 0.5, 0.6};   // per NMPC step; normal runs <= 0.38, 0.27, 0.36
+    const double* uStepMax = scen.commandVelStep();   // per NMPC step (default 0.5, 0.5, 0.6; normal runs <= 0.38, 0.27, 0.36)
     for (int r = 0; r < 2; r++) {
         for (int i = 0; i < 3; i++) {
             const double u = u0[15 * r + i];
@@ -1673,6 +1673,11 @@ int main(int argc, char** argv)
         for (int hh = 0; hh < 4; hh++)
             std::printf("  palm %d bias (%+.1f, %+.1f, %+.1f) cm\n", hh, 100 * noise.bias[hh][0],
                         100 * noise.bias[hh][1], 100 * noise.bias[hh][2]);
+    }
+    if (hardware && scen.commandMonitorLoosened()) {
+        std::cerr << "--hardware: this scenario loosens the command monitor (off, or a limit above its default): sim tests "
+                     "only" << std::endl;
+        return 1;
     }
     if (hardware && (noise.on() || !scen.faults().empty())) {
         std::cerr << "--hardware: no measurement noise or test faults (sim tests only)" << std::endl;

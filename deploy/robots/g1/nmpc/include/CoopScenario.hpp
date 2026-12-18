@@ -77,6 +77,7 @@ private:
     double cmdStepM_ = 0.08;           // palm target change per NMPC step [m]
     double cmdStepDeg_ = 15.0;         // ... and rotation [deg]
     double cmdRotDeg_ = 35.0;          // palm target orientation from the nominal carry pose [deg]
+    double cmdVelStep_[3] = {0.5, 0.5, 0.6};   // walking command change per NMPC step: vx, vy [m/s], wz [rad/s]
     double cmdBoxMin_[3] = {0.10, 0.03, 0.65};   // LEFT palm target, heading frame [m] (right: y mirrored)
     double cmdBoxMax_[3] = {0.55, 0.40, 1.10};
     int cmdCycles_ = 3;                // bad commands in a row before stopping for good
@@ -139,6 +140,14 @@ public:
     const double* commandBoxMin() const { return cmdBoxMin_; }
     const double* commandBoxMax() const { return cmdBoxMax_; }
     int commandCycles() const { return cmdCycles_; }
+    const double* commandVelStep() const { return cmdVelStep_; }
+    // True if the scenario's command monitor is looser than the defaults (off, or any limit larger): sim tests only;
+    // the coordinator refuses such a scenario on hardware.
+    bool commandMonitorLoosened() const
+    {
+        return !cmdMonOn_ || cmdStepM_ > 0.08 || cmdStepDeg_ > 15.0 || cmdRotDeg_ > 35.0 || cmdVelStep_[0] > 0.5 ||
+               cmdVelStep_[1] > 0.5 || cmdVelStep_[2] > 0.6;
+    }
     const std::vector<Fault>& faults() const { return faults_; }
     // Payload pose for the NMPC once a resting box is released:
     //   palms  fitted to the four palms: the box follows the hands (cradle)
