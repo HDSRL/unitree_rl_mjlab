@@ -5,7 +5,7 @@
        G1 #1 (a_) at x = -0.6 facing +x, G1 #2 (b_) at x = +0.6 facing -x, payload in between.
        Angles in this file are in DEGREES (no <compiler angle="radian"> here). -->
   <option timestep="0.002"/>
-  <statistic center="1.29 -0.12 0.8" extent="3.08"/>
+  <statistic center="1.29 -0.26 0.8" extent="3.08"/>
   <visual>
     <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0.9 0.9 0.9"/>
     <rgba haze="0.15 0.25 0.35 1"/>
@@ -49,20 +49,20 @@
     <!-- The scenario part (obstacles, reference path) is written by simulate/scripts/make_coop_scene.py
          into scene_two_g1_coop_<name>.xml. This template holds the advisor's scenario. -->
     <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->
-    <geom name="bar_4" type="cylinder" pos="0.707 0.326 1.289" size="0.125 0.305" zaxis="0.9967 0.0797 -0.0175" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>
-    <geom name="bar_4_string_0" type="cylinder" pos="0.464 0.306 1.809" size="0.004 0.391" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
-    <geom name="bar_4_string_1" type="cylinder" pos="0.950 0.345 1.805" size="0.004 0.395" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
-    <geom name="bar_4_cbf_0" type="sphere" pos="0.479 0.308 1.293" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_4_cbf_1" type="sphere" pos="0.631 0.320 1.290" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_4_cbf_2" type="sphere" pos="0.783 0.332 1.288" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_4_cbf_3" type="sphere" pos="0.935 0.344 1.285" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_3" type="cylinder" pos="1.961 -0.561 1.015" size="0.125 0.305" zaxis="0.9989 -0.0424 -0.0175" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>
-    <geom name="bar_3_string_0" type="cylinder" pos="1.717 -0.551 1.672" size="0.004 0.528" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
-    <geom name="bar_3_string_1" type="cylinder" pos="2.205 -0.571 1.668" size="0.004 0.532" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
-    <geom name="bar_3_cbf_0" type="sphere" pos="1.732 -0.551 1.019" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_3_cbf_1" type="sphere" pos="1.885 -0.558 1.016" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_3_cbf_2" type="sphere" pos="2.037 -0.564 1.014" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
-    <geom name="bar_3_cbf_3" type="sphere" pos="2.189 -0.571 1.011" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_4" type="cylinder" pos="0.632 0.214 1.260" size="0.125 0.305" zaxis="0.9986 0.0099 -0.0523" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>
+    <geom name="bar_4_string_0" type="cylinder" pos="0.388 0.212 1.799" size="0.004 0.401" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="bar_4_string_1" type="cylinder" pos="0.875 0.217 1.786" size="0.004 0.414" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="bar_4_cbf_0" type="sphere" pos="0.403 0.212 1.272" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_4_cbf_1" type="sphere" pos="0.556 0.214 1.264" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_4_cbf_2" type="sphere" pos="0.708 0.215 1.256" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_4_cbf_3" type="sphere" pos="0.860 0.217 1.248" size="0.146" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_3" type="cylinder" pos="1.978 -0.729 1.015" size="0.250 0.305" zaxis="0.9969 -0.0772 -0.0175" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>
+    <geom name="bar_3_string_0" type="cylinder" pos="1.735 -0.710 1.735" size="0.004 0.465" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="bar_3_string_1" type="cylinder" pos="2.222 -0.748 1.730" size="0.004 0.470" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
+    <geom name="bar_3_cbf_0" type="sphere" pos="1.750 -0.712 1.019" size="0.261" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_3_cbf_1" type="sphere" pos="1.902 -0.723 1.016" size="0.261" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_3_cbf_2" type="sphere" pos="2.054 -0.735 1.014" size="0.261" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
+    <geom name="bar_3_cbf_3" type="sphere" pos="2.206 -0.747 1.011" size="0.261" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>
     <geom name="path_0" type="sphere" pos="-0.289 0.211 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
     <geom name="path_1" type="sphere" pos="-0.289 0.211 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>
     <geom name="path_2" type="sphere" pos="-0.289 0.211 0.004" size="0.015" rgba="0.5 0.5 0.5 0.8" contype="0" conaffinity="0"/>

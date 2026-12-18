@@ -51,6 +51,39 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-18: two hanging bars repeated with Obstacle_3 inflated: completed, no clear contact
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-18_two_bars_inflated/` (README there); calibration
+  `calibration/mocap_2026-12-18/`.
+- Mocap recalibrated: G1_A re-created after a marker came off (torso_offset_a: average of the two feet, which
+  disagreed by 3.8 deg: heading +-2 deg, accepted); payload_offset (box markers moved; 0.3 cm / 1.2 deg change).
+- 11:48, standing in Velocity: A tripped (right ankle pitch 46.8 > 45 Nm) after a forward stick flick to 0.8 m/s
+  for ~0.2 s; shared stop. Third ankle trip from an abrupt walking-command change (11-06 stick drop, 12-17 monitor
+  hold, today a flick): a rate limit on the walking command in g1_ctrl would cover all three.
+- 11:58, `stage8_two_bars` (75 s walk, goal heading -90 deg) with **Obstacle_3's radius 0.25 m in the scenario**
+  (real 0.125): **completed**, 1009/1009 solves, no monitor events. Obstacle_3 moved at most 0.8 cm (12-17: 6.3 cm):
+  no clear contact. B's body >= 36 cm from it (12-17: 26), palms >= 22 cm (9). Final 7 cm from the goal, heading
+  -103 deg. Inflating an obstacle's radius in the scenario is a per-obstacle margin without a solver change.
+
+## 2026-12-17 evening: two hanging bars, box turned -90 deg at the goal (completed, B's arm brushed a bar)
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-17_two_bars/` (README there). Scenario `stage8_two_bars`: straight timed
+  reference to a goal 3.12 m along and 0.9 m to B's side, heading -90 deg at the goal; Obstacle_4 over the path
+  (duck), Obstacle_3 on B's side at box / forearm height (axis 1.015 m). First hardware use of the trace heading
+  cost (0dc7059).
+- 19:20 and 19:35 (42 s walk, peak 0.145 m/s, about the robots' real sideways speed): the box fell 0.3-0.4 m and
+  ~20 deg behind; to catch up the NMPC turned A the other way (diagonal walking, 0.3 + 0.3 m/s caps) and A's palm
+  twisted 35-37 deg -> command-monitor stop at t ~ 30 s. At 19:20 the hold zeroed A's walking command at once and
+  A's left ankle pitch hit 48.2 Nm (> 45) -> A Passive -> both Passive (shared stop). The sim did not show this:
+  sim robots follow turn and speed commands, the real ones turn little below ~0.2 rad/s.
+- 19:31 / 19:32: NO START: a 3.8 deg different start heading moves a bar 2.2 m away by ~16 cm in the scenario
+  frame. Re-measured from the start.
+- 19:53 (walk slowed to 75 s, peak 0.08 m/s): **completed**, goal within 6 cm, no monitor events. But B's arm
+  touched Obstacle_3 at t ~ 58 s while passing its end (bar pushed up to 6 cm): the palm points stayed >= 17 cm
+  away (hand barrier >= +0.013); the elbows and upper arms are not in the NMPC model.
+- Next: arm clearance (larger hand radius rhoH, or elbow points in the barriers); a gentle hold (ramp the walking
+  command to zero on a monitor stop) so a stop cannot trip an ankle.
+
 ## 2026-12-17: box ducked under a hanging bar and back by the CBFs alone (after a detour on 12-16)
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-17_bar_duck/` (README there). The stage-6 cylinder (r 0.125 m,

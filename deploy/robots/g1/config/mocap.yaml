@@ -67,9 +67,16 @@ obstacle_marker_above_top_m: 0.02
 # torso_offset_a: {pos: [-0.0172, -0.0199, -0.2644], rpy_deg: [0.28, 1.60, -85.15]}
 # torso_offset_b: {pos: [-0.0200, 0.0188, -0.2883], rpy_deg: [-0.19, 3.30, 90.71]}
 # payload_offset: {pos: [0.0000, 0.0000, -0.2225], rpy_deg: [0.00, 0.00, -87.30]}
-torso_offset_a: {pos: [0.0104, 0.0161, -0.2740], rpy_deg: [0.13, -1.87, 96.40]}
+# torso_offset_a of 2026-12-15 (before G1_A was re-created): {pos: [0.0104, 0.0161, -0.2740], rpy_deg: [0.13, -1.87, 96.40]}
+# torso_offset_a: 2026-12-18, G1_A re-created (a marker came off); natnet_2026-12-18_11-34-28.csv, robot A facing -y
+#   (option 2); the two feet disagree by 0.8 cm / 3.8 deg (left [0.0187, -0.0145, -0.2841, -0.7, -0.47, 22.71], right [0.0117, -0.0169, -0.2824, -0.6, -0.56, 18.91]): AVERAGE of the two,
+#   heading known to about +-2 deg (accepted by the user)
+torso_offset_a: {pos: [0.0152, -0.0157, -0.2833], rpy_deg: [-0.65, -0.52, 20.81]}
 torso_offset_b: {pos: [0.0285, 0.0010, -0.2914], rpy_deg: [-0.76, 0.42, 39.86]}
-payload_offset: {pos: [-0.0604, 0.0002, -0.2401], rpy_deg: [0.27, 0.33, -90.42]}
+# payload_offset of 2026-12-15 (before the box markers were moved): {pos: [-0.0604, 0.0002, -0.2401], rpy_deg: [0.27, 0.33, -90.42]}
+# payload_offset: calibration/mocap_2026-12-18/calib_11-34-28.yaml (box corners on the floor; A's end at room +y,
+#   checked against the box labels; 0.3 cm / 1.2 deg from the 12-15 value)
+payload_offset: {pos: [-0.0619, -0.0025, -0.2404], rpy_deg: [-0.19, -0.16, -91.40]}
 
 # Safety (g1_coop_nmpc). Each body: lost when its last accepted pose is older than stale_s; a new pose
 # farther from the last accepted one than jump_m + vmax * gap (jump_deg + wmax_deg * gap; gap capped
