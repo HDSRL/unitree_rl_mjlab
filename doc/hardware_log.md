@@ -51,6 +51,20 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-18 late afternoon: moving obstacle (Obstacle_3 moved by hand during the run): completed when moved slowly
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-18_moving_obstacle/` (README there). stage9_here as at 13:28 (three
+  obstacles, palm constraint, turn step 0.7); obstacles tracked every step.
+- 13:58: Obstacle_3 pushed 14 cm toward the formation in ~0.6 s (~0.25 m/s): barriers -0.41, an abrupt correction,
+  and A's right wrist roll 1.35 -> 1.76 rad hit its 1.775 safety limit -> both Passive. (The start that run used
+  had Obstacle_4 between the box and A: not recommended.)
+- 14:05 (back near the 13:28 start): Obstacle_3 moved slowly, up to 22 cm (peak ~16 cm/s): **completed**, 1114/1114
+  solves, no monitor events, final 9 cm / -102 deg, bodies >= 37 cm from the bars. A's right wrist roll peaked at
+  1.64 rad (0.14 rad from its limit).
+- Findings: tracked obstacles moved slowly are handled; fast pushes need obstacle-velocity prediction in the NMPC.
+  A's right wrist roll sits only ~0.4 rad from its safety limit in the carry pose: the arm joint that limits sudden
+  corrections.
+
 ## 2026-12-18 afternoon: three obstacles (two low bars + a post): stopped at 12:51, completed at 13:28 with the palm constraint
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-18_three_obstacles/` (README there). Obstacle_4 lowered to axis 0.98 m and

@@ -1,0 +1,41 @@
+ --- Unitree Robotics --- 
+     G1-29dof Controller 
+     Robot: b
+[2026-12-18 14:01:45.984] [info] Waiting for connection to robot...
+[2026-12-18 14:01:46.184] [info] Connected to robot.
+[2026-12-18 14:01:46.284] [info] Initializing State_Passive ...
+[2026-12-18 14:01:46.284] [info] Initializing State_FixStand ...
+[2026-12-18 14:01:46.284] [info] Initializing State_Velocity ...
+[2026-12-18 14:01:46.284] [info] Policy directory: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/config/policy/hands/v25_27dof
+[2026-12-18 14:01:46.886] [info] Safety limits enabled for Velocity
+[2026-12-18 14:01:46.886] [info] Entry blend: 400 ms
+[2026-12-18 14:01:46.886] [info] Initializing State_CoopNMPC ...
+[2026-12-18 14:01:46.886] [info] Policy directory: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/config/policy/hands/v25_27dof
+[2026-12-18 14:01:46.891] [info] Safety limits enabled for CoopNMPC
+[2026-12-18 14:01:46.891] [info] Entry blend: 200 ms
+[2026-12-18 14:01:46.891] [info] CoopNMPC: commands from g1_coop_nmpc (robot slot 1), start button 'RB + A.on_pressed'
+[2026-12-18 14:01:46.891] [info] [multi] shared stop on: robot b (L2 + B on either remote stops both robots)
+[2026-12-18 14:01:46.891] [info] FSM: Start Passive
+Press [L2 + Up] to enter FixStand mode.
+And then press [R2 + A] to start controlling the robot.
+[2026-12-18 14:02:37.885] [info] FSM: Change state from Passive to FixStand
+[2026-12-18 14:02:47.905] [info] FSM: Change state from FixStand to Velocity
+[2026-12-18 14:02:47.905] [info] Velocity data log: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/deployment/velocity_2026-12-18_14-02-47_b.csv
+[2026-12-18 14:02:47.905] [warning] Policy control enabled: true
+[2026-12-18 14:05:20.547] [info] FSM: Change state from Velocity to CoopNMPC
+[2026-12-18 14:05:20.565] [info] Velocity timing: max env->step=4.506 ms, max data log=4.349 ms, max policy work=4.611 ms, work overruns=0, max wake lateness=7.539 ms, wakes >1 ms=120
+[2026-12-18 14:05:20.565] [info] Velocity data log closed.
+hand_pose_command: hands kept from the previous state
+hand_pose_command: hand buttons (Y, d-pad) active again
+[2026-12-18 14:05:20.565] [info] Velocity data log: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/deployment/coop_2026-12-18_14-05-20_b.csv
+[2026-12-18 14:05:20.565] [warning] Policy control enabled: true
+[2026-12-18 14:05:20.685] [info] CoopNMPC: phase APPROACH
+[2026-12-18 14:05:26.705] [info] CoopNMPC: phase RUN
+[2026-12-18 14:07:18.645] [info] CoopNMPC: phase DONE
+[2026-12-18 14:07:32.449] [info] FSM: Change state from CoopNMPC to Velocity
+[2026-12-18 14:07:32.465] [info] Velocity timing: max env->step=9.454 ms, max data log=0.136 ms, max policy work=9.501 ms, work overruns=0, max wake lateness=8.224 ms, wakes >1 ms=112
+[2026-12-18 14:07:32.465] [info] Velocity data log closed.
+hand_pose_command: hands kept from the previous state
+[2026-12-18 14:07:32.466] [info] Velocity data log: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/deployment/velocity_2026-12-18_14-07-32_b.csv
+[2026-12-18 14:07:32.466] [warning] Policy control enabled: true
+hand_pose_command: hand buttons (Y, d-pad) active again

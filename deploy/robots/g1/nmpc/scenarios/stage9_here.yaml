@@ -1,4 +1,4 @@
-# HARDWARE 2026-12-18 ~13:25 (re-measured from the box on the hands at room (-1.908, 0.168), -90.5 deg): stage9_three from where the robots stood (midpoint room (-1.79, 0.19), -88 deg) instead of
+# HARDWARE 2026-12-18 (re-measured from the box on the hands at room (-1.894, 0.090), -90.5 deg): stage9_three from where the robots stood (midpoint room (-1.79, 0.19), -88 deg) instead of
 # the planned (-1.90, -0.35): Obstacle_4 is then on A's walking line (bigger swerve: NMPC-only check 34 deg off the
 # reference heading, box 49 cm behind; completed). Obstacles as measured relative to that start, same room goal.
 # Stage 9 (2026-12-18), THREE OBSTACLES, start shifted toward room -y (asymmetric): the box strapped on, raised to
@@ -26,12 +26,12 @@ tsim: 112
 waypoints:
   - [0.0,   0.0,  0.85,  0,  0, 0,  4]     # settle at the hold height
   - [0.0,   0.0,  0.90,  0,  0, 0,  5]     # raise the box 5 cm
-  - [0.136, 3.669, 0.90,  0,  0, -90, 86]   # to the goal (room ~(1.76, 0.0)), heading -90 deg there (peak ~0.08 m/s)
-  - [0.136, 3.669, 0.90,  0,  0, -90,  5]   # pause
-  - [0.136, 3.669, 0.85,  0,  0, -90,  5]   # lower to 0.85 m
-  - [0.136, 3.669, 0.85,  0,  0, -90,  4]   # hold
+  - [0.061, 3.654, 0.90,  0,  0, -90, 86]   # to the goal (room ~(1.76, 0.0)), heading -90 deg there (peak ~0.08 m/s)
+  - [0.061, 3.654, 0.90,  0,  0, -90,  5]   # pause
+  - [0.061, 3.654, 0.85,  0,  0, -90,  5]   # lower to 0.85 m
+  - [0.061, 3.654, 0.85,  0,  0, -90,  4]   # hold
 obstacles:   # posts [x, y, z = top - r, r]
-  - [-1.780, 2.779, 0.455, 0.125]   # Obstacle_2: vertical post, top 0.581 m (moved to room (0.886, 1.925), 12:35)
+  - [-1.855, 2.765, 0.455, 0.125]   # Obstacle_2: vertical post, top 0.581 m (moved to room (0.886, 1.925), 12:35)
 bars:   # pose [x, y, axis z, yaw_deg (centre -> marker end), pitch_deg] in the scenario frame
-  - {pose: [-0.598, 1.069, 0.977, 91, 1], length: 0.61, radius: 0.25, spheres: 4, mocap: 4}    # low, A's side: dodge (inflated)
-  - {pose: [0.335, 2.801, 1.010, 90, 0], length: 0.61, radius: 0.25, spheres: 4, mocap: 3}    # over the path, real height 1.01 (no duck): swerve around; inflated to 0.25
+  - {pose: [-0.674, 0.994, 0.980, 88, 0], length: 0.61, radius: 0.25, spheres: 4, mocap: 4}    # low, A's side: dodge (inflated)
+  - {pose: [0.258, 2.772, 1.009, 89, -1], length: 0.61, radius: 0.25, spheres: 4, mocap: 3}    # over the path, real height 1.01 (no duck): swerve around; inflated to 0.25
