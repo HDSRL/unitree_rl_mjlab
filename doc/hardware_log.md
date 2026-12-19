@@ -51,6 +51,25 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-19: figure 8 trajectory tracking, robots in line (A walking backward): completed, level and with a banking roll
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-19_figure_eight/` (README and plot there). Scenario `stage10_eight`: the box
+  carried once around a figure 8, 2.9 x 1.0 m (long along room x, toward +x from the start), 120 s lap, heading along
+  the path (+-125 deg), so A leads walking backward and B follows forward. No obstacles. Monitor at defaults.
+- 14:53: **completed**, 1299/1299 solves, no monitor events or trips, final 1.3 cm from the start. Box tracking mean
+  1.8 cm, max 4.3 cm; heading error mean 3.4 deg, max 9.3 deg (first lobe, reference turn 0.13 rad/s inside the
+  ~0.2 rad/s turn dead zone; the NMPC commanded ~3x that). Commands smooth (<= 0.04 per 0.1 s step); A's backward
+  and B's forward command touched the 0.3 m/s bound briefly. Lowest barrier: A's hand-torso (0.008, margin held).
+  A's right wrist roll <= 1.52 rad (0.26 from its limit).
+- Findings: time-parametrised paths track to ~2 cm on hardware, including ~2 min of backward walking. Slow path
+  sections fall in the walking / turn dead zones (heading lag there); a 100 s lap would reduce that.
+- 15:21, `stage10_eight_bank` (same 8, box banking into the turns, `bank_deg: 15`): **completed**, 1298/1298 solves,
+  box roll -6.5..+13.7 deg (reference -8.3..+15), tracking mean 2.2 / max 6.0 cm. A's right wrist roll peaked at
+  1.60 rad (0.18 from its limit; the 20 deg sim reached 1.65, hence 15). One 92 ms mocap dropout of G1_A at room
+  (1.66, 0.87) -> one held cycle: walking commands 0 for 0.1 s (an abrupt step; recovered).
+- Findings: a robot raising its own left hand turns its right wrist roll toward the 1.775 limit; the MuJoCo sim
+  predicts that wrist within ~0.05 rad. The +x/+y corner near (1.6, 0.9)-(1.5, 1.7) is at the edge of G1_A tracking.
+
 ## 2026-12-18 late afternoon: moving obstacle (Obstacle_3 moved by hand during the run): completed when moved slowly
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-18_moving_obstacle/` (README there). stage9_here as at 13:28 (three

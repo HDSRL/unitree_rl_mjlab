@@ -51,6 +51,28 @@ private:
     std::vector<std::vector<double>> obsScen_;  // as in the file
     std::vector<double> segT_;         // duration of the segment that ends at wp_[i + 1] [s]
     std::vector<double> segStart_;     // start time of each segment [s]
+    // Optional closed-loop trajectory after the waypoints (scenario key trajectory, see reference()): an ellipse through
+    // the scenario origin, centre at (-rx, 0) in the scenario frame, x semi-axis rx, y semi-axis ry, counter-clockwise,
+    // one lap per period with a quintic time scaling over all laps (starts and ends at rest); heading tangent (the box
+    // turns with the path: +360 deg per lap) or fixed. Height: the last waypoint's.
+    bool trajOn_ = false;
+    double trajRx_ = 0.0, trajRy_ = 0.0, trajPeriod_ = 0.0;
+    int trajLaps_ = 1;
+    bool trajTangent_ = false;
+    bool trajEight_ = false;      // type eight: a figure 8 (lemniscate of Gerono) 2 rx wide (scenario x) by 2 ry long
+                                  // on scenario +y (robot A's left), starting at the tip of one lobe, the path along
+                                  // -x (toward robot A);
+                                  // heading tangent swings +-(180 - atan2(ry, 2 rx)) deg and back to 0 (one lobe left, one right)
+    bool trajStartEnd_ = false;   // start at an END of the oval (path along the box's A->B axis: one robot leads walking
+                                  // backward, the other follows forward) instead of at a side (robots walk sideways)
+    double trajBankDeg_ = 0.0;    // bank_deg: roll the box toward the inside of each turn, at most this (heading tangent)
+    double trajBankGain_ = 0.0;   // roll = gain * heading rate [rad per rad/s], so the largest roll is bank_deg
+    // Trajectory helpers (see reference()): the path phase th and its rate at time t (quintic over all laps); the
+    // curve at th in the scenario frame: point (xs, ys), first and second derivatives; the heading rate at time t.
+    void trajPhase(double t, double& th, double& thd) const;
+    void trajCurve(double th, double& xs, double& ys, double& x1, double& y1, double& x2, double& y2) const;
+    double trajHeadingRate(double t) const;
+    double startX_ = 0.0, startY_ = 0.0, startYaw_ = 0.0;   // the scenario frame in the world (setStart)
     // Obstacles: x, y, z (height of the sphere center), radius.
     std::vector<std::vector<double>> obs_;
     int slot_[COOP_NOBS_SLOTS];        // obstacle in each slot (-1 = off)
@@ -110,7 +132,7 @@ public:
 
     const std::string& name() const { return name_; }
     double tsim() const { return tsim_; }
-    double referenceDuration() const;   // time until the last waypoint is reached
+    double referenceDuration() const;   // time until the last waypoint is reached (and the trajectory, if any)
     const std::vector<std::vector<double>>& obstacles() const { return obs_; }
     // Place the scenario: its frame at the payload pose (x, y, yaw [rad]) and the reference's start
     // there, at height z. The constructor places it at po0, yaw 0 (the simulator's box).

@@ -1,0 +1,19 @@
+# Stage 10 (2026-12-18), TRAJECTORY TRACKING, a "0": the box strapped on, carried once around an oval 1.6 m long (room x)
+# and 1.0 m wide, ~100 s per lap, the box heading following the path (one full +360 deg turn per lap). No obstacles.
+# The oval passes through the start: centre 0.5 m to A's side of the box (scenario -x = room +y), long axis along the
+# walk direction (scenario y = room +x), counter-clockwise seen from above. Smooth quintic time scaling over the lap:
+# peak speed ~0.08 m/s, peak heading rate ~0.12 rad/s (below the real robots' ~0.2 rad/s turn dead zone: expect the
+# heading to lag on hardware, which the sim does not show).
+# Room needed: the box from the start to 1.0 m toward room +y and +-0.8 m along x, plus the robots (0.53 m from the box,
+# turning with it): keep ~1.5 m clear around the oval; the hanging bars and the post must be out of the way.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 110
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+trajectory: {type: ellipse, semi_axes: [0.5, 0.8], period: 100, laps: 1, heading: tangent}   # the "0", then hold at the start

@@ -1,0 +1,21 @@
+# Stage 10c (2026-12-18), TRAJECTORY TRACKING, a FIGURE 8 with the robots in line along the path: the box's A->B axis
+# follows the path, so robot A LEADS WALKING BACKWARD and robot B FOLLOWS WALKING FORWARD the whole lap. 1.0 m across
+# (scenario x = the A-B axis) by 2.9 m long (scenario y = room x). The 8 lies on robot A's LEFT (scenario +y = room +x
+# with A on the room +y side), toward room +x (until 2026-12-19: 2.0 m long, toward room -x).
+# The 8 starts at the tip of the near lobe: from the start the box moves toward robot A (room +y), the near lobe turns
+# right (clockwise), crossing 1.45 m toward room +x, the far lobe turns left, back through the crossing to the
+# start. The box heading swings right then left and back to 0 (no net turn). Path 7.6 m, 120 s per lap, quintic time
+# scaling: peak speed ~0.15 m/s, peak heading rate ~0.24 rad/s (far lobe, mid-lap), tightest radius ~0.36 m.
+# Room needed (~3.4 x 1.6 m plus margin): the robots from 0.25 m behind the start to 3.15 m ahead (room x) and +-0.77 m
+# across (room y); hanging bars and the post out of the way (no obstacles in this scenario: no avoidance).
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 130
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+trajectory: {type: eight, semi_axes: [0.5, 1.45], period: 120, laps: 1, heading: tangent}   # A leads backward, toward room +x

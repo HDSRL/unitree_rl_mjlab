@@ -75,6 +75,40 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
             barsScen_.push_back(bar);
         }
     }
+    // Optional trajectory: {type: ellipse | eight, semi_axes: [rx, ry], period, laps (1), heading: tangent | fixed,
+    // start: side | end (ellipse only; an eight always starts at a lobe tip), bank_deg (0)}
+    if (const YAML::Node tr = root["trajectory"]) {
+        const std::string type = tr["type"] ? tr["type"].as<std::string>() : "ellipse";
+        const std::vector<double> ax = tr["semi_axes"] ? tr["semi_axes"].as<std::vector<double>>() : std::vector<double>{};
+        trajPeriod_ = tr["period"] ? tr["period"].as<double>() : 0.0;
+        trajLaps_ = tr["laps"] ? tr["laps"].as<int>() : 1;
+        const std::string hd = tr["heading"] ? tr["heading"].as<std::string>() : "fixed";
+        const std::string st = tr["start"] ? tr["start"].as<std::string>() : (type == "eight" ? "end" : "side");
+        if ((type != "ellipse" && type != "eight") || (type == "eight" && st != "end") || ax.size() != 2 || ax[0] <= 0.0 || ax[1] <= 0.0 || trajPeriod_ <= 0.0 || trajLaps_ < 1 ||
+            (hd != "tangent" && hd != "fixed") || (st != "side" && st != "end")) {
+            std::cerr << "CoopScenario: trajectory is {type: ellipse | eight, semi_axes: [rx > 0, ry > 0], period > 0, "
+                         "laps >= 1, heading: tangent | fixed, start: side | end (ellipse only)}" << std::endl;
+            exit(1);
+        }
+        trajOn_ = true;
+        trajRx_ = ax[0];
+        trajRy_ = ax[1];
+        trajTangent_ = hd == "tangent";
+        trajStartEnd_ = st == "end";
+        trajEight_ = type == "eight";
+        trajBankDeg_ = tr["bank_deg"] ? tr["bank_deg"].as<double>() : 0.0;
+        if (trajBankDeg_ < 0.0 || trajBankDeg_ > 30.0 || (trajBankDeg_ > 0.0 && !trajTangent_)) {
+            std::cerr << "CoopScenario: trajectory bank_deg is 0..30 and needs heading: tangent" << std::endl;
+            exit(1);
+        }
+        if (trajBankDeg_ > 0.0) {   // the gain that makes the largest roll over the laps bank_deg
+            const double tw = segStart_.back() + segT_.back();
+            double wMax = 0.0;
+            for (int k = 0; k <= 4000; k++)
+                wMax = std::max(wMax, std::fabs(trajHeadingRate(tw + trajPeriod_ * trajLaps_ * k / 4000.0)));
+            trajBankGain_ = wMax > 1e-6 ? trajBankDeg_ * M_PI / 180.0 / wMax : 0.0;
+        }
+    }
     setStart(po0[0], po0[1], po0[2], 0.0);
     simGrasp_ = root["sim_grasp"] ? root["sim_grasp"].as<std::string>() : "tape";
     if (simGrasp_ != "tape" && simGrasp_ != "rest") {
@@ -210,6 +244,20 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
                 name_.c_str(), segT_.size(), obs_.size(), referenceDuration(), tsim_, simGrasp_ == "tape" ? "taped" : "NOT taped",
                 palmTilt_[0] * 180 / M_PI, palmTilt_[1] * 180 / M_PI, palmTilt_[2] * 180 / M_PI, palmTilt_[3] * 180 / M_PI,
                 squeeze_[0], squeeze_[1], squeeze_[2], squeeze_[3], pregrasp_);
+    if (trajOn_ && trajEight_)
+        std::printf("  trajectory: figure 8, %.2f x %.2f m (scenario x by y), %d lap(s) of %.0f s, heading %s (+-%.0f deg), "
+                    "starting at a lobe tip (robots in line along the path: A leads walking backward), on robot A's left "
+                    "(scenario +y), after the waypoints\n",
+                    2 * trajRx_, 2 * trajRy_, trajLaps_, trajPeriod_, trajTangent_ ? "tangent" : "fixed",
+                    trajTangent_ ? (M_PI - std::atan2(trajRy_, 2 * trajRx_)) * 180.0 / M_PI : 0.0);
+    if (trajOn_ && trajBankDeg_ > 0.0)
+        std::printf("  trajectory bank: the box rolls toward the inside of each turn, at most %.0f deg "
+                    "(%.1f deg per 0.1 rad/s of turn)\n", trajBankDeg_, trajBankGain_ * 0.1 * 180.0 / M_PI);
+    else if (trajOn_)
+        std::printf("  trajectory: ellipse %.2f x %.2f m (scenario x by y), %d lap(s) of %.0f s, heading %s, starting at its %s, "
+                    "after the waypoints\n", 2 * trajRx_, 2 * trajRy_, trajLaps_, trajPeriod_,
+                    trajTangent_ ? "tangent (+360 deg per lap)" : "fixed",
+                    trajStartEnd_ ? "end (robots in line along the path: A leads walking backward)" : "side (robots walk sideways)");
     if (graspMonOn_)
         std::printf("  grasp monitor: stop when a palm is > %.1f cm or %.0f deg off its grasp for %d cycles\n",
                     100 * graspMonPosM_, graspMonRotDeg_, graspMonCycles_);
@@ -254,6 +302,7 @@ CoopScenario::CoopScenario(const std::string& yamlFile, const double po0[3])
 
 void CoopScenario::setStart(double x, double y, double z, double yaw)
 {
+    startX_ = x; startY_ = y; startYaw_ = yaw;
     const double c = std::cos(yaw), s = std::sin(yaw);
     wp_.clear();
     wp_.push_back({x, y, z, 0.0, 0.0, yaw});
@@ -296,11 +345,64 @@ void CoopScenario::rebuildBarSpheres(int i)
 
 double CoopScenario::referenceDuration() const
 {
-    return segStart_.back() + segT_.back();
+    return segStart_.back() + segT_.back() + (trajOn_ ? trajPeriod_ * trajLaps_ : 0.0);
 }
 
 void CoopScenario::reference(double t, double ref[COOP_NREF]) const
 {
+    // Trajectory phase (after the waypoints): the ellipse or eight of the scenario key trajectory (CoopScenario.hpp).
+    const double tw = segStart_.back() + segT_.back();
+    if (trajOn_ && t >= tw) {
+        double th, thd, xs, ys, x1, y1, x2, y2, xs0, ys0, x10, y10, dummy1, dummy2;
+        trajPhase(t, th, thd);
+        trajCurve(th, xs, ys, x1, y1, x2, y2);
+        trajCurve(0.0, xs0, ys0, x10, y10, dummy1, dummy2);   // the path direction at the start
+        const double xsd = x1 * thd, ysd = y1 * thd;
+        double yawS = 0.0, yawSd = 0.0, roll = 0.0, rollD = 0.0;
+        if (trajTangent_) {   // path tangent minus its direction at the start: 0 at th = 0
+            const double phi = std::atan2(y1, x1) - std::atan2(y10, x10);
+            // the branch of atan2: near th for an ellipse (+2 pi per lap); for an eight (turns back and forth) near
+            // the turn integrated along the path, int_0^th (x1 y2 - y1 x2) / (x1^2 + y1^2) dth (midpoint rule)
+            double near = th;
+            if (trajEight_) {
+                const int n = 1 + static_cast<int>(720 * th / (2 * M_PI));
+                const double h = th / n;
+                near = 0.0;
+                for (int k = 0; k < n; k++) {
+                    double ax, ay, ax1, ay1, ax2, ay2;
+                    trajCurve((k + 0.5) * h, ax, ay, ax1, ay1, ax2, ay2);
+                    near += (ax1 * ay2 - ay1 * ax2) / (ax1 * ax1 + ay1 * ay1) * h;
+                }
+            }
+            yawS = phi + 2 * M_PI * std::round((near - phi) / (2 * M_PI));
+            yawSd = (x1 * y2 - y1 * x2) / (x1 * x1 + y1 * y1) * thd;
+            // Bank: roll about the box x axis (the A-B axis) proportional to the heading rate. The box always moves
+            // along its -x (toward robot A), so +roll (its -y side down) leans into a left (+yaw rate) turn.
+            // Roll rate: central difference of the heading rate (the reference is a function of time only).
+            if (trajBankGain_ > 0.0) {
+                const double dt = 1e-3;
+                roll = trajBankGain_ * yawSd;
+                rollD = trajBankGain_ * (trajHeadingRate(t + dt) - trajHeadingRate(t - dt)) / (2 * dt);
+            }
+        }
+        const double c = std::cos(startYaw_), sn = std::sin(startYaw_);
+        ref[0] = startX_ + c * xs - sn * ys;
+        ref[1] = startY_ + sn * xs + c * ys;
+        ref[2] = wp_.back()[2];
+        ref[12] = c * xsd - sn * ysd;
+        ref[13] = sn * xsd + c * ysd;
+        ref[14] = 0.0;
+        // R = Rz(yaw) Rx(roll), as the waypoints' Rz Ry Rx; world angular velocity yaw' z + roll' (Rz x)
+        const Eigen::Matrix3d Rz = Eigen::AngleAxisd(startYaw_ + yawS, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+        const Eigen::Matrix3d R = Rz * Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()).toRotationMatrix();
+        for (int col = 0; col < 3; col++)
+            for (int row = 0; row < 3; row++) ref[3 + 3 * col + row] = R(row, col);
+        const Eigen::Vector3d w = yawSd * Eigen::Vector3d::UnitZ() + rollD * (Rz * Eigen::Vector3d::UnitX());
+        ref[15] = w.x();
+        ref[16] = w.y();
+        ref[17] = w.z();
+        return;
+    }
     // Find the segment of time t (before the start: the first; after the end: the last, finished).
     int i = 0;
     while (i + 1 < static_cast<int>(segT_.size()) && t >= segStart_[i + 1]) i++;
@@ -333,6 +435,56 @@ void CoopScenario::reference(double t, double ref[COOP_NREF]) const
     ref[15] = w.x();
     ref[16] = w.y();
     ref[17] = w.z();
+}
+
+void CoopScenario::trajPhase(double t, double& th, double& thd) const
+{
+    // Quintic time scaling over all laps: th from 0 to 2 pi laps, starting and ending at rest.
+    const double tw = segStart_.back() + segT_.back();
+    const double T = trajPeriod_ * trajLaps_;
+    double tau = (t - tw) / T;
+    if (tau < 0.0) tau = 0.0;
+    if (tau > 1.0) tau = 1.0;
+    const double sq = 10 * std::pow(tau, 3) - 15 * std::pow(tau, 4) + 6 * std::pow(tau, 5);
+    const double dsq = (t >= tw && t - tw < T) ? (30 * tau * tau - 60 * std::pow(tau, 3) + 30 * std::pow(tau, 4)) / T
+                                                : 0.0;
+    th = 2 * M_PI * trajLaps_ * sq;
+    thd = 2 * M_PI * trajLaps_ * dsq;
+}
+
+void CoopScenario::trajCurve(double th, double& xs, double& ys, double& x1, double& y1, double& x2, double& y2) const
+{
+    // Scenario frame, through the origin at th = 0. Point (xs, ys), first and second derivatives in th.
+    //   ellipse, start side: centre (-rx, 0), counter-clockwise; at the origin the path runs along +y (the robots
+    //                        walk sideways)
+    //   ellipse, start end:  centre (0, -ry), counter-clockwise; at the origin the path runs along -x, toward robot A
+    //                        (A leads walking backward, B follows walking forward)
+    //   eight:               lobe tips at the origin and (0, +2 ry), crossing at (0, +ry) (on robot A's left); from
+    //                        the origin the path runs along -x (toward robot A), the first lobe clockwise, the second
+    //                        counter-clockwise
+    const double cth = std::cos(th), sth = std::sin(th);
+    if (trajEight_) {
+        xs = -trajRx_ * std::sin(2 * th);      ys = trajRy_ - trajRy_ * cth;
+        x1 = -2 * trajRx_ * std::cos(2 * th);  y1 = trajRy_ * sth;
+        x2 = 4 * trajRx_ * std::sin(2 * th);   y2 = trajRy_ * cth;
+    } else if (trajStartEnd_) {
+        xs = -trajRx_ * sth;  ys = -trajRy_ + trajRy_ * cth;
+        x1 = -trajRx_ * cth;  y1 = -trajRy_ * sth;
+        x2 = trajRx_ * sth;   y2 = -trajRy_ * cth;
+    } else {
+        xs = -trajRx_ + trajRx_ * cth;  ys = trajRy_ * sth;
+        x1 = -trajRx_ * sth;            y1 = trajRy_ * cth;
+        x2 = -trajRx_ * cth;            y2 = -trajRy_ * sth;
+    }
+}
+
+double CoopScenario::trajHeadingRate(double t) const
+{
+    // The path tangent's turn rate at time t [rad/s] (the box heading rate with heading: tangent).
+    double th, thd, xs, ys, x1, y1, x2, y2;
+    trajPhase(t, th, thd);
+    trajCurve(th, xs, ys, x1, y1, x2, y2);
+    return (x1 * y2 - y1 * x2) / (x1 * x1 + y1 * y1) * thd;
 }
 
 void CoopScenario::referenceHorizon(double t, double Ts, int N, std::vector<double>& ref) const
