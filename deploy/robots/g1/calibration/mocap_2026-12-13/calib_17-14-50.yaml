@@ -1,0 +1,18 @@
+recording: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/mocap/natnet_2026-12-13_17-14-50.csv
+settings:
+  marker_offset_mm:
+    edge: 13.0
+    height: 20.0
+  search_radius_m: 0.45
+  payload_search_radius_m: 0.6
+  record_seconds: 20
+results:
+  G1_A:
+    not_calibrated: 'robot A: its newest log (velocity_2026-12-13_16-45-56_a.csv)
+      does not cover the recording: robot in Velocity, g1_ctrl running?'
+  G1_B:
+    not_calibrated: 'robot B: its newest log (velocity_2026-12-13_16-46-01_b.csv)
+      does not cover the recording: robot in Velocity, g1_ctrl running?'
+  Payload:
+    not_calibrated: 'Payload: 0 markers qualify (need 4 within 60 cm, seen > 80%,
+      > 60% of it within 5 mm of one position)'
