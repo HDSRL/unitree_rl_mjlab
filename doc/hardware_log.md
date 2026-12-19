@@ -51,7 +51,7 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
-## 2026-12-19: figure 8 trajectory tracking, robots in line (A walking backward): completed, level and with a banking roll
+## 2026-12-19: figure 8 trajectory tracking, robots in line (A walking backward): completed, level, with a banking roll, and with disturbances
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-19_figure_eight/` (README and plot there). Scenario `stage10_eight`: the box
   carried once around a figure 8, 2.9 x 1.0 m (long along room x, toward +x from the start), 120 s lap, heading along
@@ -67,6 +67,11 @@ What the numbers mean:
   box roll -6.5..+13.7 deg (reference -8.3..+15), tracking mean 2.2 / max 6.0 cm. A's right wrist roll peaked at
   1.60 rad (0.18 from its limit; the 20 deg sim reached 1.65, hence 15). One 92 ms mocap dropout of G1_A at room
   (1.66, 0.87) -> one held cycle: walking commands 0 for 0.1 s (an abrupt step; recovered).
+- 15:31, `stage10_eight` with hard pushes by hand: **completed**, no stops or trips. A ~15 s hold-back
+  (t ~ 44-58 s) put the box up to 31.5 cm behind the reference (A at its -0.3 m/s backward bound); a sideways
+  disturbance at t ~ 77 s, 13-17 cm, heading -17 deg. Recovery to < 5 cm in ~3-4 s after release. A's hand-workspace
+  barriers went negative (to -1.06) and its hand-torso barriers to -0.02 (hands ~4 cm into the 5 cm margin); 37
+  solves over 100 ms (up to 154 ms) while barriers were violated.
 - Findings: a robot raising its own left hand turns its right wrist roll toward the 1.775 limit; the MuJoCo sim
   predicts that wrist within ~0.05 rad. The +x/+y corner near (1.6, 0.9)-(1.5, 1.7) is at the edge of G1_A tracking.
 
