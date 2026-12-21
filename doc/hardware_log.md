@@ -51,6 +51,19 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-21: rectangle 2.0 x 2.5 m, robots in line, turning in place at the corners: four sides done, mocap stop at the last turn
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-21_rectangle/` (README and plots there). Scenario `stage11_rect_left`
+  (`stage11_rect` mirrored for a start at the room's +y end: B leads walking backward, left turns); sides 0.15 m/s
+  peak, 90 deg turns in 12 s (0.25 rad/s peak). No obstacles, monitors at defaults.
+- 13:32: all four sides and three turns completed, box back at the start (1.4 cm); then a mocap safety stop at
+  t = 152.5 s (G1_B lost 3 cycles at room (-1.85, 1.22)) at the start of the last turn. No trips.
+- Tracking: sides 1-2 mean 2-5 cm; sides 3-4 up to 40 / 55 cm behind along the path (across <= 8.6 cm); heading up to
+  28.5 deg in the turns. Cause: robot A turned at only 0.14-0.19 rad/s (commanded 0.51-0.59) and lagged 25-45 deg per
+  turn; the hands turned the box against A's body (A's hand-workspace barrier down to -4.8), and turn 2 left the robots
+  9 cm closer, so A's hand-torso constraint held A's speed down on sides 3-4. Real walking ~45% of the command.
+- Findings: in-line straight sides are fine; formation turns in place need to be slower on hardware (~20 s per 90 deg).
+
 ## 2026-12-19: figure 8 trajectory tracking, robots in line (A walking backward): completed, level, with a banking roll, and with disturbances
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-19_figure_eight/` (README and plot there). Scenario `stage10_eight`: the box
