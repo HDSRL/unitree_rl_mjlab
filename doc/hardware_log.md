@@ -51,7 +51,7 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
-## 2026-12-21: rectangle 2.0 x 2.5 m, robots in line, turning in place at the corners: four sides done, mocap stop at the last turn
+## 2026-12-21: rectangle 2.0 x 2.5 m, robots in line, turning in place at the corners: completed at 15:50 (1.4 cm mean) once robot A's gantry was freed
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-21_rectangle/` (README and plots there). Scenario `stage11_rect_left`
   (`stage11_rect` mirrored for a start at the room's +y end: B leads walking backward, left turns); sides 0.15 m/s
@@ -62,7 +62,17 @@ What the numbers mean:
   28.5 deg in the turns. Cause: robot A turned at only 0.14-0.19 rad/s (commanded 0.51-0.59) and lagged 25-45 deg per
   turn; the hands turned the box against A's body (A's hand-workspace barrier down to -4.8), and turn 2 left the robots
   9 cm closer, so A's hand-torso constraint held A's speed down on sides 3-4. Real walking ~45% of the command.
-- Findings: in-line straight sides are fine; formation turns in place need to be slower on hardware (~20 s per 90 deg).
+- 15:10 (20 s turns): completed but turns 3-4 only +51 / +64 deg, heading up to 50 deg, ended 12 cm / -27 deg off.
+- 15:35 (20 s turns + a 10 s hold after each, `stage11_rect_left_hold`): A barely turned even with the holds
+  (+47 / +43 / +39 deg), ended 25 cm off: **the operator found robot A's gantry pulling it**. 15:41: B to Passive in
+  Velocity with the shared stop, no trip logged (most likely L2 + B while fixing the gantry).
+- **15:50 (same, gantry fixed): completed, box error mean 1.4 / max 4.1 cm, heading <= 6.6 deg, final 0.3 cm / -2 deg**;
+  every turn +85..+90 deg with both robots turning 0.16-0.19 rad/s; all barriers >= 0.024; no monitor events or trips.
+  Per part: palms 1.5 cm / 3-4 deg from their commands (steady ~1 cm short and low); pelvises 2-3 cm mean from
+  their slots next to the box; robots move at ~55% of the walking command.
+- Findings: formation turns in place work on hardware (90 deg in 20 s plus a 10 s hold) when the gantries follow
+  freely; the 13:32 / 15:10 lag attributed to robot A's turning was most likely the gantry. Check gantry slack and
+  rope twist before runs with in-place turns.
 
 ## 2026-12-19: figure 8 trajectory tracking, robots in line (A walking backward): completed, level, with a banking roll, and with disturbances
 

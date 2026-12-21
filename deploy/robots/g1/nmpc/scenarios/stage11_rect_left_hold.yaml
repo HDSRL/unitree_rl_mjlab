@@ -1,0 +1,29 @@
+# Stage 11c (2026-12-21), stage11_rect_left (rectangle 2.0 x 2.5 m, robots in line, B leads walking backward, LEFT
+# turns in place) with a 10 s HOLD AFTER EVERY TURN: the reference waits so the formation can finish the turn and
+# re-space before the next side (at 15:10, with 20 s turns and no hold, turns 3 and 4 ended 26-39 deg short and the
+# next side started anyway; the run ended with the box 27 deg off). Timing: sides 2.0 m in 25 s and 2.5 m in 31 s
+# (peak ~0.15 m/s), turns 90 deg in 20 s (peak ~0.15 rad/s), holds 10 s. Total 236 s of reference, run 240 s.
+# With A on the room +y side: side 1 to room -y, side 2 to +x, side 3 to +y, side 4 to -x back to the start.
+# Room as stage11_rect_left. No obstacles (no avoidance): clear the area.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-1.331, 1.300, -90.6]
+sim_robots: [[-1.33, 1.83, -90.0], [-1.32, 0.77, 90.0]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 240
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0,   0,  4]   # settle at the hold height
+  - [2.0, 0.0, 0.85,  0,  0,   0, 25]   # side 1: 2.0 m toward robot B (room -y), B leads walking backward
+  - [2.0, 0.0, 0.85,  0,  0,  90, 20]   # corner 1: turn +90 deg (left) in place
+  - [2.0, 0.0, 0.85,  0,  0,  90, 10]   # hold 10 s: let the turn finish
+  - [2.0, 2.5, 0.85,  0,  0,  90, 31]   # side 2: 2.5 m to room +x
+  - [2.0, 2.5, 0.85,  0,  0, 180, 20]   # corner 2
+  - [2.0, 2.5, 0.85,  0,  0, 180, 10]   # hold 10 s: let the turn finish
+  - [0.0, 2.5, 0.85,  0,  0, 180, 25]   # side 3: 2.0 m to room +y
+  - [0.0, 2.5, 0.85,  0,  0, 270, 20]   # corner 3
+  - [0.0, 2.5, 0.85,  0,  0, 270, 10]   # hold 10 s: let the turn finish
+  - [0.0, 0.0, 0.85,  0,  0, 270, 31]   # side 4: 2.5 m to room -x, back to the start
+  - [0.0, 0.0, 0.85,  0,  0, 360, 20]   # corner 4: back to the start heading
+  - [0.0, 0.0, 0.85,  0,  0, 360, 10]   # hold 10 s: let the turn finish
