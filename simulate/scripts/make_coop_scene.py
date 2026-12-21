@@ -12,6 +12,9 @@ scene_two_g1_coop.xml (robots, box, welds), replacing the part between the SCENA
     (K = its mocap Obstacle_K: sim_mocap sends it as that body), two strings up to 2.2 m, and the
     spheres the NMPC makes of it (CoopScenario.hpp) as faint spheres. Optional per bar
     sim_motion: {axis: z | side | along, amplitude [m], period [s]}: sim_mocap moves the bar's mocap pose
+  - scenario key obstacles_motion: [{post: k (1-based in obstacles), to: [x, y] (scenario frame), period [s], delay [s]}]:
+    sim only, sim_mocap moves post k's mocap position to `to` and back ((1 - cos)/2, repeating) after delay seconds
+    from sim_mocap's start (the NMPC run starts ~35-40 s later); the picture does not move
     sinusoidally (the NMPC sees a moving bar); the MuJoCo picture stays still
   - the payload reference path as dots on the floor, waypoints as green discs
 The obstacles are visual only (no collisions): they exist for the NMPC's barriers.
@@ -98,6 +101,12 @@ def scenario_block(scen):
                          f'size="{r:.3f} {top / 2:.3f}" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>')
         lines.append(f'    <geom name="obstacle_{post_ids[i]}_margin" type="cylinder" pos="{x:.3f} {y:.3f} 0.001" '
                      f'size="{r + BASE_MARGIN:.3f} 0.001" rgba="0.78 0.18 0.18 0.12" contype="0" conaffinity="0"/>')
+    for mo in scen.get("obstacles_motion", []) or []:   # sim only: sim_mocap moves the post's mocap position
+        i = mo["post"] - 1                               # (not the picture): to "to" (scenario frame) and back
+        if not 0 <= i < len(scen.get("obstacles", []) or []):
+            sys.exit(f'obstacles_motion: post {mo["post"]} is not in obstacles')
+        x1, y1 = T(mo["to"][0], mo["to"][1])
+        lines.append(f'    <!-- sim_motion post_{post_ids[i]}: {x1:.3f} {y1:.3f} {mo["period"]} {mo.get("delay", 0.0)} -->')
     syaw = (scen.get("sim_start") or [0.0, 0.0, 0.0])[2]
     n_posts = len(scen.get("obstacles", []) or [])
     for i, b in enumerate(scen.get("bars", []) or []):

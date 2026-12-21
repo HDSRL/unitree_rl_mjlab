@@ -51,6 +51,22 @@ What the numbers mean:
 - Next: <what this changes>.
 ```
 
+## 2026-12-21 evening: a person walking around the held formation (stage12_person): monitor stop, sanity stop, A wrist trip
+
+- Logs: `deploy/robots/g1/hw_runs/2026-12-21_person/` (README, plot). Person = Motive Obstacle_4 (renamed from Human_1),
+  post of radius 0.40 m, tracked every step, no start check on the person.
+- 17:31: six approaches; the person moved at 0.2-0.65 m/s (planned <= 0.1; robots retreat <= ~0.16), reaching 0.60 m
+  from the box and 0.55 m behind robot A on the A-B line; barriers down to -0.19 / -0.29. A's forward command then
+  flipped between +0.3 and -0.3 -> command monitor stopped the run (robots stood, no trips). **Robot A's right wrist
+  roll reached 1.755 rad (0.02 from its trip limit)** during the 80 s approach.
+- Findings: approach slower than the robots can retreat and not directly behind a robot; next try with r 0.60.
+- r 0.60 (sphere centre 0.77 m, below the box): 17:40 stopped after 16 s by the coordinator's hand sanity check (B's
+  palm target 1.0002 m > 1.0 m after the NMPC lifted the box +6 cm); 17:46 ran 99 s, then a fast approach (0.35 m/s)
+  made the NMPC lift (+7 cm) and roll (+13 deg in 0.6 s) the box -> **robot A right wrist roll 1.776 rad: SAFETY trip,
+  both Passive**. Two NO STARTs: Obstacle_4 not tracked at RB + A (person tracked only ~58 % of the time).
+- Findings: keep the person's sphere at or above the box height (or bound box roll/pitch), approach <= 0.1 m/s, fix the
+  person's rigid body tracking; the 1.0 m hand sanity limit is tighter than the monitor's 1.10 m palm height.
+
 ## 2026-12-21: rectangle 2.0 x 2.5 m, robots in line, turning in place at the corners: completed at 15:50 (1.4 cm mean) once robot A's gantry was freed
 
 - Logs: `deploy/robots/g1/hw_runs/2026-12-21_rectangle/` (README and plots there). Scenario `stage11_rect_left`

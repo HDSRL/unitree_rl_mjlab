@@ -117,6 +117,23 @@ static std::vector<std::pair<int, BarMotion>> sceneBarMotions(const std::string&
     }
     return out;
 }
+// Sim tests of a moving post (a person walking up and away): <!-- sim_motion post_K: X1 Y1 PERIOD DELAY -->
+// (make_coop_scene.py, scenario key obstacles_motion) -> K -> the post's mocap position moves from its scene position
+// toward (X1, Y1) [m, world] and back: p0 + (p1 - p0) (1 - cos(2 pi (t - DELAY) / PERIOD)) / 2 for t > DELAY,
+// repeating; t from sim_mocap's first pose (the NMPC run starts ~35-40 s later). Its top height stays.
+struct PostMotion { double x1, y1, period, delay; };
+static std::vector<std::pair<int, PostMotion>> scenePostMotions(const std::string& path)
+{
+    std::vector<std::pair<int, PostMotion>> out;
+    std::ifstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const std::string xml = ss.str();
+    const std::regex com("<!-- sim_motion post_([0-9]+): ([-0-9.eE]+) ([-0-9.eE]+) ([-0-9.eE]+) ([-0-9.eE]+) -->");
+    for (std::sregex_iterator it(xml.begin(), xml.end(), com), end; it != end; ++it)
+        out.push_back({std::stoi((*it)[1]), {std::stod((*it)[2]), std::stod((*it)[3]), std::stod((*it)[4]), std::stod((*it)[5])}});
+    return out;
+}
 static void onSignal(int) { g_running = false; }
 
 int main(int argc, char** argv)
@@ -126,6 +143,7 @@ int main(int argc, char** argv)
     const std::vector<std::vector<double>> obstacles = argc > 3 ? sceneObstacles(argv[3]) : std::vector<std::vector<double>>{};
     const std::vector<std::pair<int, std::vector<double>>> bars = argc > 3 ? sceneBars(argv[3]) : std::vector<std::pair<int, std::vector<double>>>{};
     const std::vector<std::pair<int, BarMotion>> motions = argc > 3 ? sceneBarMotions(argv[3]) : std::vector<std::pair<int, BarMotion>>{};
+    const std::vector<std::pair<int, PostMotion>> postMotions = argc > 3 ? scenePostMotions(argv[3]) : std::vector<std::pair<int, PostMotion>>{};
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
 
@@ -172,6 +190,14 @@ int main(int argc, char** argv)
     for (const auto& m : motions)
         std::cout << ", bar_" << m.first << " MOVING (" << (m.second.axis == 0 ? "z" : m.second.axis == 1 ? "side" : "along")
                   << " +-" << m.second.amplitude << " m, period " << m.second.period << " s)";
+    for (const auto& m : postMotions) {
+        if (m.first < 1 || m.first > static_cast<int>(obstacles.size()) || obstacles[m.first - 1].size() < 3) {
+            std::cerr << "sim_mocap: sim_motion post_" << m.first << " but no obstacle_" << m.first << " post in the scene" << std::endl;
+            return 1;
+        }
+        std::cout << ", Obstacle_" << m.first << " MOVING to (" << m.second.x1 << ", " << m.second.y1 << ") and back, period "
+                  << m.second.period << " s, from t = " << m.second.delay << " s";
+    }
     std::cout << " -> 127.0.0.1:" << port << " at " << rate << " Hz" << std::endl;
 
     auto next = clock::now();
@@ -207,6 +233,14 @@ int main(int argc, char** argv)
                     UdpPacket& p = pkt[2 + b.first];
                     p.px = b.second[0] + off * dir[0]; p.py = b.second[1] + off * dir[1]; p.pz = b.second[2] + off * dir[2];
                 }
+            }
+            for (const auto& m : postMotions) {   // moving posts: scene position -> (x1, y1) -> back, smooth
+                const std::vector<double>& o = obstacles[m.first - 1];
+                const double tau = t - m.second.delay;
+                const double sm = tau > 0.0 ? 0.5 * (1.0 - std::cos(2 * M_PI * tau / m.second.period)) : 0.0;
+                UdpPacket& p = pkt[2 + m.first];
+                p.px = o[0] + sm * (m.second.x1 - o[0]);
+                p.py = o[1] + sm * (m.second.y1 - o[1]);
             }
             for (int i = 3; i < nBodies; i++) {   // obstacles: a new pose at every simulator step, like Motive
                 if (!used[i]) continue;           // no such body in the scene: never sent a new pose

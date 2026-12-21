@@ -1,0 +1,25 @@
+# Stage 12 (2026-12-21), a PERSON as a moving obstacle: the box HOLDS its start pose and the formation reacts to a
+# person wearing a 4-marker rigid body (Motive Obstacle_4, renamed from Human_1; tracked every step like the 12-18 moving post). The person is
+# modelled as a post: a vertical cylinder for the robot bases and a sphere of radius 0.40 m (r_person = 0.125 + 0.275: extra clearance for a person; 2026-12-21)
+# whose top is at the markers - 0.02 m. Markers at ~1.30 m (upper chest) put the sphere centre (marker - 0.02 - 0.40) at ~0.88 m, at the
+# box height (0.85 m): the formation steps sideways (with the centre at 0.80 m the NMPC lifted the box ~6 cm instead);
+# head-height markers would protect only the bases.
+# The person starts anywhere clear of the formation (the scenario position, ~1.6 m on robot A's LEFT, is nominal only), outside the safety distances (box
+# ~0.68 m, hands ~0.50 m from the palms, bases ~0.70 m with r 0.40), then approaches slowly; the formation gives way.
+# HARDWARE: NO START-POSITION CHECK on the person (tolerances 20 m / 2 m: the person moves; only 'Obstacle_4 tracked'
+# is required at the start). Start with the person clear of the robots (> ~1 m),
+# then approach slowly (<= ~0.1 m/s; the robots retreat at most ~0.16 m/s), pause, leave. Someone else holds L2 + B.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+obstacles_mocap: {mode: tracked, max_offset_m: 20.0, max_height_offset_m: 2.0, posts: [4]}   # the person is Obstacle_4 (Motive body Human_1 renamed, 2026-12-21)
+tsim: 180
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+  - [0.0, 0.0, 0.85,  0,  0, 0, 176]  # hold 3 min: the formation only reacts to the person
+obstacles:   # posts [x, y, z = top - r, r]
+  - [0.16, 1.60, 0.98, 0.40]   # the person: start where they stood 12-21 ~17:35, room (1.61, -0.12) = 1.61 m on A's LEFT (room +x side); r 0.40 (clearances: box 0.68, hands 0.50, bases 0.70 m); sphere centre 0.98 m = Obstacle_4 markers at 1.40 m (measured 12-21 17:2x) - 0.02 - 0.40; covers 0.58-1.38 m

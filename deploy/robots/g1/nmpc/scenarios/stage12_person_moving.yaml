@@ -1,0 +1,22 @@
+# Stage 12b (2026-12-21), SIM ONLY: stage12_person with the person WALKING UP AND AWAY (obstacles_motion: sim_mocap
+# moves the post's mocap position; the picture does not move - watch the live viewer). The person starts 1.5 m beside
+# the box (robot A's right), walks to 0.40 m from the box centre (inside the safety distances with r 0.40: box ~0.68 m,
+# hands ~0.50 m, bases ~0.70 m) and back, 60 s per cycle (peak ~0.06 m/s, the slow approach planned for hardware), first
+# moving ~8 s into the run (delay 45 s from sim_mocap's start). Person modelled as a post: sphere r 0.40 m centred at
+# the box height (0.88 m; markers ~1.30 m), vertical cylinder for the bases. The box holds its start pose for 3 min.
+# Waypoint: [x, y, z, roll_deg, pitch_deg, yaw_deg, duration_s] in the scenario frame (the box at the
+# start: x toward robot B's end = room -y, y to robot A's left = room +x). z is absolute (palm plane).
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 2.0}               # sim only: box mass [kg], the heavier box of 2026-12-15
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+obstacles_mocap: {mode: tracked, max_offset_m: 0.15, max_height_offset_m: 0.10, posts: [4]}   # the person is Obstacle_4 (Motive body Human_1 renamed, 2026-12-21)
+tsim: 180
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+  - [0.0, 0.0, 0.85,  0,  0, 0, 176]  # hold 3 min: the formation only reacts to the person
+obstacles:   # posts [x, y, z = top - r, r]
+  - [0.0, -1.50, 0.88, 0.40]   # the person: starts 1.5 m beside the box (A's right); r 0.40; sphere centre 0.88 m (markers ~1.30 m)
+obstacles_motion:   # sim only
+  - {post: 1, to: [0.0, -0.40], period: 60, delay: 45}   # walk to 0.40 m from the box centre and back, ~0.06 m/s peak

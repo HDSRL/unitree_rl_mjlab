@@ -169,7 +169,7 @@ def compute(cfg, scen=None):
     out["bars"] = {}
     bars = {f"Obstacle_{b['mocap']}": b for b in (scen or {}).get("bars", []) or [] if b.get("mocap")}
     moff = cfg.get("obstacle_marker_above_top_m", 0.0)
-    for name in sorted(n for n in snap if n.startswith("Obstacle_")):
+    for name in sorted(n for n in snap if n.startswith(("Obstacle_", "Human_"))):   # str.startswith takes a tuple
         tseen, pB, RB = snap[name]
         if name in bars:   # like the coordinator: axis = body z, centre = marker end - axis (L/2 + marker offset)
             b = bars[name]
@@ -182,8 +182,10 @@ def compute(cfg, scen=None):
     if scen is not None and out["Payload"] is not None:        # the scenario placed at the box as it is now
         c, s = np.cos(np.radians(heading(out["Payload"]["R"]))), np.sin(np.radians(heading(out["Payload"]["R"])))
         b = out["Payload"]["p"]
+        posts = (scen.get("obstacles_mocap") or {}).get("posts") or []   # Obstacle_k of each post, as the coordinator
         for k, o in enumerate(scen.get("obstacles", []) or []):
-            out["expected"][f"Obstacle_{k + 1}"] = np.array([b[0] + c * o[0] - s * o[1], b[1] + s * o[0] + c * o[1]])
+            name = f"Obstacle_{posts[k] if k < len(posts) else k + 1}"
+            out["expected"][name] = np.array([b[0] + c * o[0] - s * o[1], b[1] + s * o[0] + c * o[1]])
         out["bars_expected"] = {}
         yaw0 = np.radians(heading(out["Payload"]["R"]))
         for bar in scen.get("bars", []) or []:
@@ -327,7 +329,7 @@ def main():
             q = o["p"]
             ax.add_patch(plt.Circle(q[:2], args.obstacle_radius, fill=not o["lost"], alpha=0.35 if not o["lost"] else 1.0,
                                     color="tab:red", lw=2))
-            ax.text(q[0], q[1], name[9:] + (" LOST" if o["lost"] else ""), color="darkred", fontsize=9, ha="center", va="center")
+            ax.text(q[0], q[1], name.replace("Obstacle_", "") + (" LOST" if o["lost"] else ""), color="darkred", fontsize=9, ha="center", va="center")
             pts += [q[:2]]
         center = np.mean(pts, 0) if pts else np.zeros(2)
         half = max(1.2, 0.6 + max([np.max(np.abs(q - center)) for q in pts], default=0))

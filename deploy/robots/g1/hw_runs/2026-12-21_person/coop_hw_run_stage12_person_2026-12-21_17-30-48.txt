@@ -1,0 +1,86 @@
+Scenario stage12_person: 2 waypoints, 1 obstacles, reference 180 s, run 180 s, box taped
+  palm tilt 45 45 45 45 deg, squeeze 0.000 0.000 0.000 0.000 m, pre-grasp 0.040 m
+  grasp monitor: stop when a palm is > 5.0 cm or 20 deg off its grasp for 2 cycles
+  obstacles: 1 from motion capture (Obstacle_1..1, x, y and height), updated every step (kept while not seen); no start if one is > 2000.0 cm from where the scenario puts it or its top > 200.0 cm from the scenario's
+  grasp zeroing: measured (FK + mocap); no start if a palm is > 15.0 cm (10.0 cm vertically) or 20 deg from its nominal grasp
+  command monitor: walking step <= 0.50 / 0.50 m/s, 0.60 rad/s; palm step <= 8 cm / 15 deg, palm in x [0.10 0.55] |y| [0.03 0.40] z [0.65 1.10] m, <= 35 deg from the carry pose; 3 bad in a row stop
+CoopNMPC: 2106 variables, 4046 constraints, 69 barriers per node, linear solver ma57
+Payload estimate: box | palms: forward kinematics (g1_ctrl) + pelvis pose
+Mode: HARDWARE (no simulator)
+Mocap: UDP port 15000, bodies G1_A = 0, G1_B = 1, Payload = 2 (/home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/config/mocap.yaml)
+Mocap obstacles: post 1 = Obstacle_4 = body 6;
+Coordinator ready. In both g1_ctrl: Velocity, then RB + X (CoopNMPC): the hands go to the carry pose. Place and tape the box, then RB + A: zeroing (1 s), then the run.
+[mocap] body 0 acquired
+[mocap] body 1 acquired
+[mocap] body 2 acquired
+[mocap] body 6 acquired
+[coop] APPROACH (hands at the carry pose; RB + A to start)
+[coop] start pressed: hands still settling
+[coop] start: box on the palms, zeroing the grasp
+[coop] GRASP (zeroing)
+[coop] grasp zeroed over 10 samples (cm, payload frame | deg):  1L (-2.3 -1.3 +4.8 | 1.7)  1R (-1.6 -1.3 +4.9 | 1.7)  2L (+0.2 +2.2 +4.6 | 2.1)  2R (+1.1 +2.2 +4.4 | 2.1)  (commanded palms, for comparison)
+[coop] grasp measured (FK + mocap, 10 samples): palm on the box - nominal grasp (cm, payload frame | deg); policy error FK - command (cm | deg):
+[coop]   1L  grasp (-3.0 -1.5 +4.3 | 2.4)  policy error (-0.7 -0.1 -0.4 | 2.1)
+[coop]   1R  grasp (-2.6 -1.5 +3.8 | 5.3)  policy error (-1.1 -0.2 -1.1 | 4.2)
+[coop]   2L  grasp (+1.6 +1.7 +3.3 | 5.3)  policy error (-1.4 +0.5 -1.3 | 4.5)
+[coop]   2R  grasp (+2.1 +2.4 +3.5 | 2.5)  policy error (-1.0 -0.2 -0.9 | 3.8)
+[coop]   largest: grasp 5.5 cm / 5.3 deg from nominal; policy error 2.0 cm / 4.5 deg
+[coop] scenario placed at the payload: (0.004, 0.017), yaw -89.2 deg, height 0.803 m
+[coop]   Obstacle_4: measured (2.224, 0.093) top 1.356, expected (1.606, -0.122) top 1.380: 65.4 cm off, top -2.4 cm
+[coop] obstacles from mocap: 1 posts (x, y, height), 0 bars (pose), updated every step while seen
+[coop] RUN
+t =   0.1 s | solve   81 ms | min h = +0.042 | payload (0.00, 0.02, 0.803) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.1 cm
+t =   2.1 s | solve   63 ms | min h = +0.037 | payload (0.00, 0.02, 0.815) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.1 cm
+t =   4.1 s | solve   64 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =   6.1 s | solve   64 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =   8.1 s | solve   63 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =  10.1 s | solve   63 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =  12.2 s | solve   65 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =  14.3 s | solve   64 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.2 cm
+t =  16.4 s | solve   63 ms | min h = +0.032 | payload (0.01, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.3 cm
+t =  18.4 s | solve   66 ms | min h = +0.030 | payload (0.00, 0.02, 0.831) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.5 cm
+t =  20.5 s | solve   64 ms | min h = -0.036 | payload (0.00, 0.02, 0.833) | bases (-0.02, 0.57) (0.02, -0.52) | palm err 0.7 cm
+t =  22.5 s | solve   65 ms | min h = +0.009 | payload (0.00, 0.02, 0.835) | bases (-0.03, 0.58) (0.02, -0.52) | palm err 0.4 cm
+t =  24.5 s | solve   63 ms | min h = -0.103 | payload (-0.03, 0.01, 0.837) | bases (-0.06, 0.58) (0.02, -0.54) | palm err 0.5 cm
+t =  26.5 s | solve   63 ms | min h = -0.017 | payload (-0.12, 0.01, 0.837) | bases (-0.11, 0.57) (-0.10, -0.55) | palm err 0.9 cm
+t =  28.5 s | solve   65 ms | min h = -0.054 | payload (-0.21, 0.02, 0.840) | bases (-0.22, 0.58) (-0.18, -0.54) | palm err 0.6 cm
+t =  30.6 s | solve   65 ms | min h = +0.040 | payload (-0.09, 0.02, 0.834) | bases (-0.12, 0.58) (-0.08, -0.54) | palm err 0.5 cm
+t =  32.7 s | solve   65 ms | min h = +0.037 | payload (-0.02, 0.01, 0.835) | bases (-0.06, 0.57) (0.03, -0.54) | palm err 0.6 cm
+t =  34.7 s | solve   63 ms | min h = +0.037 | payload (0.00, 0.01, 0.836) | bases (-0.05, 0.57) (0.07, -0.54) | palm err 0.4 cm
+t =  36.7 s | solve   65 ms | min h = -0.111 | payload (-0.04, 0.01, 0.836) | bases (-0.05, 0.57) (0.03, -0.54) | palm err 0.6 cm
+t =  38.7 s | solve   66 ms | min h = -0.026 | payload (-0.18, 0.01, 0.841) | bases (-0.18, 0.57) (-0.17, -0.55) | palm err 0.9 cm
+t =  40.8 s | solve   65 ms | min h = -0.141 | payload (-0.27, 0.00, 0.867) | bases (-0.27, 0.59) (-0.22, -0.56) | palm err 1.0 cm
+t =  42.8 s | solve   67 ms | min h = +0.022 | payload (-0.43, -0.01, 0.863) | bases (-0.45, 0.55) (-0.40, -0.58) | palm err 0.9 cm
+t =  44.9 s | solve   66 ms | min h = +0.036 | payload (-0.30, 0.02, 0.835) | bases (-0.36, 0.58) (-0.22, -0.54) | palm err 0.6 cm
+t =  46.9 s | solve   65 ms | min h = +0.037 | payload (-0.08, 0.02, 0.836) | bases (-0.12, 0.58) (-0.02, -0.54) | palm err 0.3 cm
+t =  49.0 s | solve   62 ms | min h = +0.035 | payload (-0.00, 0.02, 0.838) | bases (-0.05, 0.58) (0.07, -0.53) | palm err 0.5 cm
+t =  51.0 s | solve   65 ms | min h = +0.036 | payload (-0.00, 0.02, 0.835) | bases (-0.05, 0.57) (0.06, -0.54) | palm err 0.4 cm
+t =  53.0 s | solve   94 ms | min h = -0.038 | payload (-0.02, 0.01, 0.835) | bases (-0.05, 0.57) (0.04, -0.54) | palm err 0.4 cm
+t =  55.1 s | solve   66 ms | min h = -0.046 | payload (-0.04, -0.04, 0.838) | bases (-0.14, 0.53) (0.03, -0.58) | palm err 0.5 cm
+t =  57.1 s | solve   64 ms | min h = -0.041 | payload (-0.07, -0.04, 0.835) | bases (-0.22, 0.50) (0.01, -0.58) | palm err 1.0 cm
+t =  59.2 s | solve   66 ms | min h = -0.073 | payload (-0.08, -0.04, 0.836) | bases (-0.27, 0.49) (-0.00, -0.58) | palm err 1.0 cm
+t =  61.2 s | solve   64 ms | min h = +0.011 | payload (-0.05, -0.02, 0.832) | bases (-0.22, 0.50) (0.03, -0.58) | palm err 0.9 cm
+t =  63.2 s | solve   63 ms | min h = +0.030 | payload (-0.01, 0.01, 0.836) | bases (-0.08, 0.56) (0.04, -0.55) | palm err 0.5 cm
+t =  65.3 s | solve   69 ms | min h = +0.039 | payload (0.01, 0.02, 0.837) | bases (-0.05, 0.58) (0.07, -0.53) | palm err 0.4 cm
+t =  67.3 s | solve   63 ms | min h = +0.038 | payload (-0.01, 0.01, 0.836) | bases (-0.04, 0.57) (0.05, -0.55) | palm err 0.3 cm
+t =  69.3 s | solve   63 ms | min h = -0.075 | payload (-0.00, 0.01, 0.835) | bases (-0.01, 0.57) (-0.03, -0.54) | palm err 0.3 cm
+t =  71.4 s | solve   63 ms | min h = -0.076 | payload (-0.04, 0.02, 0.835) | bases (-0.04, 0.58) (-0.13, -0.52) | palm err 0.6 cm
+t =  73.4 s | solve   63 ms | min h = +0.029 | payload (-0.02, 0.02, 0.837) | bases (-0.03, 0.58) (-0.07, -0.53) | palm err 0.9 cm
+t =  75.5 s | solve   63 ms | min h = +0.034 | payload (-0.02, 0.02, 0.838) | bases (-0.04, 0.58) (-0.01, -0.53) | palm err 0.5 cm
+t =  77.5 s | solve   63 ms | min h = +0.034 | payload (-0.01, 0.02, 0.837) | bases (-0.03, 0.58) (0.02, -0.53) | palm err 0.2 cm
+t =  79.6 s | solve   86 ms | min h = -0.183 | payload (-0.04, 0.02, 0.842) | bases (-0.06, 0.58) (0.05, -0.53) | palm err 0.6 cm
+t =  81.6 s | solve   63 ms | min h = +0.025 | payload (-0.26, 0.01, 0.841) | bases (-0.27, 0.57) (-0.21, -0.55) | palm err 0.8 cm
+t =  83.6 s | solve   62 ms | min h = +0.040 | payload (-0.03, 0.03, 0.835) | bases (-0.08, 0.60) (-0.01, -0.53) | palm err 0.6 cm
+t =  85.6 s | solve   62 ms | min h = +0.032 | payload (0.00, 0.02, 0.838) | bases (-0.05, 0.57) (0.08, -0.53) | palm err 0.5 cm
+t =  87.7 s | solve   62 ms | min h = +0.031 | payload (-0.01, 0.01, 0.838) | bases (-0.05, 0.57) (0.06, -0.54) | palm err 0.4 cm
+t =  89.7 s | solve   62 ms | min h = -0.047 | payload (0.00, 0.01, 0.836) | bases (-0.08, 0.53) (0.07, -0.54) | palm err 0.6 cm
+t =  91.7 s | solve   63 ms | min h = -0.184 | payload (-0.01, -0.02, 0.831) | bases (-0.14, 0.48) (0.08, -0.56) | palm err 0.7 cm
+t =  93.7 s | solve   63 ms | min h = -0.112 | payload (0.02, -0.19, 0.823) | bases (-0.17, 0.27) (0.15, -0.69) | palm err 1.5 cm
+[coop] t = 94.8 s: COMMAND NOT SENT: robot A vx jumps 0.25 -> -0.30 in one step: robots hold (1/3)
+[coop] t = 94.9 s: COMMAND NOT SENT: robot A vx jumps 0.25 -> -0.30 in one step: robots hold (2/3)
+[coop] t = 95.0 s: COMMAND NOT SENT: robot A vx jumps 0.25 -> -0.30 in one step: robots hold (3/3): NMPC stopped, robots stand and hold the hands
+[coop] DONE
+
+Solved 949/949 NLPs | median 64 ms, mean 65 ms, max 124 ms
+final payload (0.030, -0.206, 0.820), goal (0.00, 0.02, 0.85)
+Log: /home/trec/WorkRaj/Humanoid_Locomanipulation/unitree_rl_mjlab/deploy/robots/g1/log/coop_nmpc/hw_stage12_person_2026-12-21_17-31-01.csv
