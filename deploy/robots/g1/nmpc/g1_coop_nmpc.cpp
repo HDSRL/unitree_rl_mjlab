@@ -790,6 +790,8 @@ struct AblationSim
     std::vector<double> qlb, qub;
     int nq = 0;
     int qpFails = 0;
+    double dwzMax = 0.0;        // --dwz-max: the QP also keeps each robot's turn rate within this of the last one sent
+    double wzPrev[2] = {0.0, 0.0};
 };
 static AblationSim g_abl;
 
@@ -826,6 +828,17 @@ static bool ablationFilter(const double x[COOP_NX], double u[COOP_NU], const std
             worst = std::max(worst, std::max(g_abl.qlb[j] - g[j], g[j] - g_abl.qub[j]));
             lba[j] = std::isinf(g_abl.qlb[j]) ? g_abl.qlb[j] : g_abl.qlb[j] - g[j];
             uba[j] = std::isinf(g_abl.qub[j]) ? g_abl.qub[j] : g_abl.qub[j] - g[j];
+        }
+        if (g_abl.dwzMax > 0.0) {
+            // turn-rate change limit, the same as the NMPC's --dwz-max: rows 24 + 2 / 24 + 5 of the QP are the
+            // input bounds of wz (robot 1 / 2), identity rows: g = ui[wz], so the bounds on du shift by -g
+            for (int r = 0; r < 2; r++) {
+                const int row = 24 + 3 * r + 2;
+                const double lo = g_abl.wzPrev[r] - g_abl.dwzMax, hi = g_abl.wzPrev[r] + g_abl.dwzMax;
+                lba[row] = std::max(lba[row], lo - g[row]);
+                uba[row] = std::min(uba[row], hi - g[row]);
+                worst = std::max(worst, std::max(lo - g[row], g[row] - hi));
+            }
         }
         if (it > 0 && worst < 1e-6) break;
         std::vector<double> lin(COOP_NU);
@@ -1735,6 +1748,8 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                                 cmdViolations, scen.commandCycles(),
                                 cmdLost ? ": NMPC stopped, robots stand and hold the hands" : "");
                 }
+                g_abl.wzPrev[0] = u0[2];      // the turn rates actually sent (0 when the monitor held the robots)
+                g_abl.wzPrev[1] = u0[17];
                 // log: measured state, applied input, barriers, model grasp residual, reference.
                 // ok: 1 solved and sent, 0 failed (held), 3 solved but held by the command monitor
                 double xp[COOP_NX];
@@ -1845,6 +1860,7 @@ int main(int argc, char** argv)
         else if (arg == "--cmd-delay" && hasValue) g_abl.cmdDelay = std::atoi(argv[++i]);
         else if (arg == "--cbfqp-only") g_cbfqpOnly = true;
         else if (arg == "--kim-layered") g_kimLayered = true;
+        else if (arg == "--dwz-max" && hasValue) g_abl.dwzMax = std::atof(argv[++i]);
         else if (arg == "--shadow") shadow = true;
         else if (arg == "--real-mocap") realMocap = true;
         else if (arg == "--noise-palm" && hasValue) noise.palmM = std::atof(argv[++i]) / 100.0;
@@ -1874,7 +1890,7 @@ int main(int argc, char** argv)
         std::cerr << "--cbfqp-only needs --qp NAME_qp (the CBF-QP filter)" << std::endl;
         return 1;
     }
-    if (hardware && (solverName != "./g1_coop_nmpc" || !g_abl.qpName.empty() || g_abl.cmdDelay > 0 || g_cbfqpOnly || g_kimLayered)) {
+    if (hardware && (solverName != "./g1_coop_nmpc" || !g_abl.qpName.empty() || g_abl.cmdDelay > 0 || g_cbfqpOnly || g_kimLayered || g_abl.dwzMax > 0)) {
         std::cerr << "--solver, --qp and --cmd-delay are simulation ablations: not with --hardware" << std::endl;
         return 1;
     }

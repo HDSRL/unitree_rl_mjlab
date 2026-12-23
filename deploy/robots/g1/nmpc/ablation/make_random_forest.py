@@ -88,7 +88,7 @@ def main():
         print("wrote", name)
     axs[0, 0].legend(loc="upper right", fontsize=8)
     fig.tight_layout()
-    fig.savefig(os.path.join(OUT, "layouts.png"), dpi=150)
+    fig.savefig(os.path.join(OUT, f"layouts_s{seeds[0]}-{seeds[-1]}.png"), dpi=150)
 
 
 if __name__ == "__main__":

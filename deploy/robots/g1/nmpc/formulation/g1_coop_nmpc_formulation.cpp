@@ -31,6 +31,9 @@
 //   --drop LIST         leave out barrier types, comma separated: I,II,III,IV,Vo (base-obstacle),
 //                       Vb (base-base),VI (palm orientation), or all
 //   --cbf-nodes n       barrier rows only for the first n steps of the horizon (default N)
+//   --palm-deg D        palm-orientation limit theta_max [deg] (default P.palmMaxDeg = 25)
+//   --dwz-max W         hard limit on each robot's turn-rate change per step, |wz_k - wz_{k-1}| <= W [rad/s]
+//                       (k = 0: against uprev, the last applied input; the command monitor allows 0.6 rad/s)
 //   --qp-filter         also write NAME_qp.so: the data of a one-step (zero-horizon) CBF-QP safety filter
 //   --qp-only           only NAME_qp.so (no NLP)
 
@@ -156,6 +159,7 @@ int main(int argc, char** argv)
     int cbfNodes = -1;
     bool qpFilter = false;
     bool qpOnly = false;               // --qp-only: write only NAME_qp.so (the baseline's filter, full barriers)
+    double dwzMax = 0.0;               // --dwz-max: |turn-rate change| per step for each robot [rad/s] (0 = off)
     for (int a = 1; a < argc; a++) {
         const std::string arg = argv[a];
         auto next = [&]() -> std::string {
@@ -173,6 +177,8 @@ int main(int argc, char** argv)
         }
         else if (arg == "--drop") dropList = "," + next() + ",";
         else if (arg == "--cbf-nodes") cbfNodes = std::stoi(next());
+        else if (arg == "--palm-deg") P.palmMaxDeg = std::stod(next());
+        else if (arg == "--dwz-max") dwzMax = std::stod(next());
         else if (arg == "--qp-filter") qpFilter = true;
         else if (arg == "--qp-only") { qpFilter = true; qpOnly = true; }
         else { std::cerr << "unknown option " << arg << std::endl; exit(1); }
@@ -201,7 +207,8 @@ int main(int argc, char** argv)
     }
     std::cout << "options: name " << baseName << ", N " << P.N << ", slots " << K << ", payload pieces "
               << pieces.size() << " (rhom " << P.rhom << "), drop '" << dropList << "', cbf nodes "
-              << (cbfNodes < 0 ? P.N : cbfNodes) << (qpFilter ? ", qp filter" : "") << std::endl;
+              << (cbfNodes < 0 ? P.N : cbfNodes) << ", palm " << P.palmMaxDeg << " deg, dwz max " << dwzMax
+              << (qpFilter ? ", qp filter" : "") << std::endl;
 
     const int nx = COOP_NX;
     const int nu = COOP_NU;
@@ -469,6 +476,11 @@ int main(int argc, char** argv)
         // S u_i = A_i(q_o) u_o
         g.push_back(Geq(std::vector<SX>{xk, uk})[0]);
         for (int j = 0; j < 24; j++) { lbg.push_back(0); ubg.push_back(0); }
+        // turn-rate change limit (ablation --dwz-max): wz of robot 1 (u[2]) and robot 2 (u[17])
+        if (dwzMax > 0.0) {
+            g.push_back(SX::vertcat({du(2), du(17)}));
+            for (int j = 0; j < 2; j++) { lbg.push_back(-dwzMax); ubg.push_back(dwzMax); }
+        }
         // U_i (base), U_o
         std::vector<SX> ub;
         for (int j : idxB) ub.push_back(uk(j));
