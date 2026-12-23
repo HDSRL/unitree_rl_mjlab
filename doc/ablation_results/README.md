@@ -60,6 +60,19 @@ contact (true clearance >= 0).
 Our failure modes are limits outside the kinematic NMPC (joint limits, the monitor's turn-rate step); open question
 whether to add a turn-rate constraint and a wrist margin to the NMPC.
 
+Contacts in layouts 10, 12, 18 (ours) happened AFTER the wrist trip, while the robots fell (Passive; no gantry in the
+sim): first contact 1.0 / 1.5 / 0.3 s after a pelvis dropped below 0.6 m; minimum true clearance before the fall
+3.1 / 3.4 / 1.3 cm. In the wrist-trip layouts (10, 12, 13, 18) the palm angle relative to the pelvis was 18-27 deg in the
+last 2 s before the trip, at the 25 deg palm-orientation limit (theta_max).
+
+Logs (gzip): `random_forest/logs/` = every random-forest run (`sim_rforest_sN_{ours_i,qponly_i}_*.csv.gz`, with the
+`_obstacles` and `_layout` files: obstacles = the inflated radii the CBFs used); `closed_loop/logs/` = all forest and
+slalom runs (tags: ours, cbfqp = MPC + CBF-QP filter, kim = CBF-QP -> NMPC, qponly = kinematic coordination + CBF-QP,
+K* / N* = obstacle-slot / horizon variants; S* are slalom payload-piece variants, nominal4 = ours on the slalom; the
+first sim_forest_K2 run lost simulated mocap and stopped, the second is the valid one). Columns: see
+deploy/robots/g1/nmpc/include/CoopLog.hpp (t, ok, solve_ms, iters, x0..x65, u0..u35, barriers, gres, ref0..ref17) plus
+the sim extras named in each header.
+
 ## ideal/ (ideal-loop sweeps, older)
 
 `summary.md` (all tables: obstacle slots, payload pieces, horizon, CBF types, baselines, delay), `summary_mass.md`
