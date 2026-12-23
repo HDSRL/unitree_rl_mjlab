@@ -1,0 +1,21 @@
+# Random forest, seed 5 (make_random_forest.py --inflate 0.08): forest.yaml with its 14
+# pillars moved. Radii here = TRUE + 0.08 m (arms not in the CBF model); the MuJoCo scene
+# scene_two_g1_coop_rforest_s5.xml shows the TRUE pillars. Do not regenerate the scene from this file.
+tsim: 80
+waypoints:
+  - [10.0, 0.0, 0.85, -20, 72]   # same as forest
+obstacles:
+  - [1.125, 1.560, 0.85, 0.234]
+  - [1.492, -1.790, 0.85, 0.240]
+  - [2.669, -0.394, 0.85, 0.270]
+  - [3.334, 1.367, 0.85, 0.233]
+  - [3.458, -1.606, 0.85, 0.249]
+  - [4.741, 1.707, 0.85, 0.275]
+  - [4.755, -1.068, 0.85, 0.246]
+  - [5.361, 0.023, 0.85, 0.242]
+  - [6.430, 1.566, 0.85, 0.276]
+  - [6.820, -1.581, 0.85, 0.258]
+  - [7.007, -0.185, 0.85, 0.270]
+  - [7.923, 1.109, 0.85, 0.256]
+  - [8.260, -0.387, 0.85, 0.255]
+  - [9.093, 1.770, 0.85, 0.266]

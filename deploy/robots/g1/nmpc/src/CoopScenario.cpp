@@ -507,13 +507,12 @@ void CoopScenario::referenceHorizon(double t, double Ts, int N, double rate, std
 
 void CoopScenario::resetSlots()
 {
-    for (int l = 0; l < COOP_NOBS_SLOTS; l++) slot_[l] = -1;
+    for (int l = 0; l < 64; l++) slot_[l] = -1;
     warnCooldown_ = 0;
 }
 
-void CoopScenario::updateSlots(const double x[COOP_NX], std::vector<double>& obsPar)
+void CoopScenario::updateSlots(const double x[COOP_NX], std::vector<double>& obsPar, int K)
 {
-    const int K = COOP_NOBS_SLOTS;
     const int n = static_cast<int>(obs_.size());
 
     // 1. Distance from the formation (closest of payload, pelvis 1, pelvis 2) to each
@@ -568,7 +567,7 @@ void CoopScenario::updateSlots(const double x[COOP_NX], std::vector<double>& obs
     // 5. The slots only see the K nearest. The formation moves at most ~1 m within the 2 s
     //    horizon, so an obstacle left out but within 1.2 m could matter: say so (at most every 5 s).
     if (warnCooldown_ > 0) warnCooldown_--;
-    if (n > K && dist[order[K]] < 1.2 && warnCooldown_ == 0) {
+    if (K > 0 && n > K && dist[order[K]] < 1.2 && warnCooldown_ == 0) {
         std::printf("[scenario] warning: obstacle %d is %.2f m away but all %d slots are taken\n",
                     order[K], dist[order[K]], K);
         warnCooldown_ = 50;

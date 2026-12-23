@@ -21,6 +21,18 @@
 //   ./g1_coop_nmpc_formulation    writes g1_coop_nmpc_nlp.so and g1_coop_nmpc_funcs.so
 //                                 (parameters: coop_nmpc_params.hpp, the carry pose)
 // Each section below names the part of build_g1_nmpc.m it copies.
+//
+// Ablation options (branch ablations_ral; without options the output is the deployed solver):
+//   --name NAME         write NAME_nlp.so / NAME_funcs.so (default g1_coop_nmpc)
+//   --N n               horizon nodes (default P.N = 20)
+//   --slots K           obstacle slots (default COOP_NOBS_SLOTS = 6)
+//   --spheres GxH       payload pieces: a G x H grid over the box top view, each piece the smallest
+//                       flattened ellipsoid (height rhomV) that covers its cell (default: the 4 of the params)
+//   --drop LIST         leave out barrier types, comma separated: I,II,III,IV,Vo (base-obstacle),
+//                       Vb (base-base),VI (palm orientation), or all
+//   --cbf-nodes n       barrier rows only for the first n steps of the horizon (default N)
+//   --qp-filter         also write NAME_qp.so: the data of a one-step (zero-horizon) CBF-QP safety filter
+//   --qp-only           only NAME_qp.so (no NLP)
 
 #include <casadi/casadi.hpp>
 #include <chrono>
@@ -134,12 +146,67 @@ static SX vec3(const double v[3])
     return SX::vertcat({v[0], v[1], v[2]});
 }
 
-int main()
+int main(int argc, char** argv)
 {
     CoopNMPCParams P = defaultCoopNMPCParams();
+    std::string baseName = "g1_coop_nmpc";
+    int K = COOP_NOBS_SLOTS;
+    int gridX = 0, gridY = 0;          // 0: the params' 4 pieces
+    std::string dropList;
+    int cbfNodes = -1;
+    bool qpFilter = false;
+    bool qpOnly = false;               // --qp-only: write only NAME_qp.so (the baseline's filter, full barriers)
+    for (int a = 1; a < argc; a++) {
+        const std::string arg = argv[a];
+        auto next = [&]() -> std::string {
+            if (a + 1 >= argc) { std::cerr << arg << " needs a value" << std::endl; exit(1); }
+            return argv[++a];
+        };
+        if (arg == "--name") baseName = next();
+        else if (arg == "--N") P.N = std::stoi(next());
+        else if (arg == "--slots") K = std::stoi(next());
+        else if (arg == "--spheres") {
+            const std::string v = next();
+            const size_t xpos = v.find('x');
+            gridX = std::stoi(v.substr(0, xpos));
+            gridY = std::stoi(v.substr(xpos + 1));
+        }
+        else if (arg == "--drop") dropList = "," + next() + ",";
+        else if (arg == "--cbf-nodes") cbfNodes = std::stoi(next());
+        else if (arg == "--qp-filter") qpFilter = true;
+        else if (arg == "--qp-only") { qpFilter = true; qpOnly = true; }
+        else { std::cerr << "unknown option " << arg << std::endl; exit(1); }
+    }
+    auto dropped = [&](const std::string& t) {
+        return dropList.find(",all,") != std::string::npos || dropList.find("," + t + ",") != std::string::npos;
+    };
+    const bool useI = !dropped("I"), useII = !dropped("II"), useIII = !dropped("III"), useIV = !dropped("IV");
+    const bool useVo = P.useBaseCbf && !dropped("Vo"), useVb = P.useBaseCbf && !dropped("Vb");
+    if (dropped("VI")) P.palmMaxDeg = 0.0;
+
+    // Payload pieces (Type II): the params' 4, or a grid. Grid cell c of a gx x gy grid over the box top
+    // (half sizes box[0], box[1]): centre at the cell centre, CARRY_BOX_DZ high; horizontal radius A such
+    // that the cell's top corner (dx, dy, box[2]) is on the ellipsoid of height rhomV:
+    // (dx^2 + dy^2) / A^2 + box[2]^2 / rhomV^2 = 1.
+    std::vector<std::vector<double>> pieces;
+    if (gridX <= 0) {
+        for (int m = 0; m < COOP_NPAYSPH; m++) pieces.push_back({P.a[m][0], P.a[m][1], P.a[m][2]});
+    } else {
+        const double cx = P.box[0] / gridX, cy = P.box[1] / gridY;   // half sizes of a cell
+        const double dz2 = (P.box[2] * P.box[2]) / (P.rhomV * P.rhomV);
+        P.rhom = std::sqrt((cx * cx + cy * cy) / (1.0 - dz2));
+        for (int i = 0; i < gridX; i++)
+            for (int j = 0; j < gridY; j++)
+                pieces.push_back({-P.box[0] + (2 * i + 1) * cx, -P.box[1] + (2 * j + 1) * cy, CARRY_BOX_DZ});
+    }
+    std::cout << "options: name " << baseName << ", N " << P.N << ", slots " << K << ", payload pieces "
+              << pieces.size() << " (rhom " << P.rhom << "), drop '" << dropList << "', cbf nodes "
+              << (cbfNodes < 0 ? P.N : cbfNodes) << (qpFilter ? ", qp filter" : "") << std::endl;
+
     const int nx = COOP_NX;
     const int nu = COOP_NU;
     const int N = P.N;
+    if (cbfNodes < 0) cbfNodes = N;
     const double Ts = P.Ts;
 
     SX x = SX::sym("x", nx);
@@ -222,7 +289,6 @@ int main()
     // The obstacles are parameters: K = COOP_NOBS_SLOTS slots of (x, y, z, radius, active).
     // A slot that is off (active = 0) gives h = 1 at every node, so its CBF row
     // (1 - beta) h_k - h_{k+1} = -beta <= 0 always holds and does nothing.
-    const int K = COOP_NOBS_SLOTS;
     SX obsPar = SX::sym("obs", COOP_NOBS_PAR * K);
     std::vector<SX> oPos(K), oRad(K), oAct(K);
     for (int l = 0; l < K; l++) {
@@ -239,7 +305,7 @@ int main()
     std::vector<double> beta;
     std::vector<double> cls;
     // Type I: hand-torso
-    for (int h = 0; h < 4; h++) {
+    for (int h = 0; h < 4 && useI; h++) {
         const int i = P.rob[h];
         SX pB, RB;
         pelvis(S.b[i], P.zbar[i], pB, RB);
@@ -251,9 +317,9 @@ int main()
     // Type II: payload-obstacle. Each payload piece is an ellipsoid, rhom wide and rhomV tall
     // (rhomV = rhom: the advisor's sphere). With A = rhom + r_l + delII, B = rhomV + r_l + delII:
     //   h = dx^2 + dy^2 + (A/B)^2 dz^2 - A^2   (= d'd - A^2 when A = B, exactly g1_params.m)
-    for (int l = 0; l < K; l++) {
-        for (int m = 0; m < COOP_NPAYSPH; m++) {
-            SX d = S.po + mtimes(S.Ro, vec3(P.a[m])) - oPos[l];
+    for (int l = 0; l < K && useII; l++) {
+        for (size_t m = 0; m < pieces.size(); m++) {
+            SX d = S.po + mtimes(S.Ro, SX::vertcat({pieces[m][0], pieces[m][1], pieces[m][2]})) - oPos[l];
             SX A = P.rhom + oRad[l] + P.delII;
             SX Bv = P.rhomV + oRad[l] + P.delII;
             SX k2 = (A / Bv) * (A / Bv);
@@ -263,7 +329,7 @@ int main()
         }
     }
     // Type III: hand-obstacle
-    for (int h = 0; h < 4; h++) {
+    for (int h = 0; h < 4 && useIII; h++) {
         for (int l = 0; l < K; l++) {
             SX d = S.pH[h] - oPos[l];
             hv.push_back(slotBarrier(d, P.rhoH + oRad[l] + P.delIII, oAct[l]));
@@ -273,7 +339,7 @@ int main()
     // Type IV: hand workspace ellipsoid (pelvis frame)
     SX Pws = SX::zeros(3, 3);
     for (int k = 0; k < 3; k++) Pws(k, k) = 1.0 / (P.wsAxes[k] * P.wsAxes[k]);
-    for (int h = 0; h < 4; h++) {
+    for (int h = 0; h < 4 && useIV; h++) {
         const int i = P.rob[h];
         SX pB, RB;
         pelvis(S.b[i], P.zbar[i], pB, RB);
@@ -282,7 +348,7 @@ int main()
         beta.push_back(P.beta[3]); cls.push_back(4);
     }
     // Type V (extra): base-obstacle (vertical cylinders) and base-base
-    if (P.useBaseCbf) {
+    if (useVo) {
         for (int i = 0; i < 2; i++) {
             for (int l = 0; l < K; l++) {
                 SX d = S.b[i](Slice(0, 2)) - oPos[l](Slice(0, 2));
@@ -290,10 +356,16 @@ int main()
                 beta.push_back(P.beta[4]); cls.push_back(5);
             }
         }
+    }
+    if (useVb) {
         SX d = S.b[0](Slice(0, 2)) - S.b[1](Slice(0, 2));
         const double rad = 2 * P.rhoB + P.delV;
         hv.push_back(mtimes(d.T(), d) - rad * rad);
         beta.push_back(P.beta[4]); cls.push_back(5);
+    }
+    if (hv.empty()) {   // every barrier type dropped: one constant h = 1 keeps Hf's shape valid (its row is -beta <= 0)
+        hv.push_back(SX(1.0));
+        beta.push_back(0.3); cls.push_back(0);
     }
     SX hvec = SX::vertcat(hv);
     Function Hf("Hf", {x, obsPar}, {hvec});
@@ -408,6 +480,8 @@ int main()
             for (int j = 0; j < 6; j++) { lbg.push_back(-P.cmd_max[j]); ubg.push_back(P.cmd_max[j]); }
         }
         // discrete CBF: h(x_{k+1}) >= (1 - beta) .* h(x_k), written as (1 - beta) .* h(x_k) - h(x_{k+1}) <= 0
+        // (ablation --cbf-nodes: only for the first cbfNodes steps)
+        if (k < cbfNodes) {
         SX hk = Hf(std::vector<SX>{xk, OBS})[0];
         SX hk1 = Hf(std::vector<SX>{X(Slice(), k + 1), OBS})[0];
         SX cbf = SX::zeros(nh, 1);
@@ -420,6 +494,7 @@ int main()
             g.push_back(Hp(std::vector<SX>{xk})[0] * (1 - P.betaPalm) - Hp(std::vector<SX>{X(Slice(), k + 1)})[0]);
             for (int h = 0; h < 4; h++) { lbg.push_back(-inf); ubg.push_back(0); }
         }
+        }   // k < cbfNodes
     }
     J += P.wT * Lx(std::vector<SX>{X(Slice(), N), REF(Slice(), N)})[0];
 
@@ -439,15 +514,15 @@ int main()
 
     // ------------------------------------------------ code generation
     // 1. NLP functions for IPOPT (cost, constraints, gradient, Jacobian, Hessian).
-    const std::string nlpName = "g1_coop_nmpc_nlp";
-    solver.generate_dependencies(nlpName + ".c");
+    const std::string nlpName = baseName + "_nlp";
+    if (!qpOnly) solver.generate_dependencies(nlpName + ".c");
 
     // 2. Model functions used by the controller outside the solver, and the NLP bounds.
     Function nlpBounds("nlp_bounds", std::vector<SX>{}, {SX(DM(lbg)), SX(DM(ubg))},
                        std::vector<std::string>{}, {"lbg", "ubg"});
     Function barrierClass("barrier_class", std::vector<SX>{}, {SX(DM(cls))},
                           std::vector<std::string>{}, {"cls"});
-    const std::string funcName = "g1_coop_nmpc_funcs";
+    const std::string funcName = baseName + "_funcs";
     Dict cgOpts;
     cgOpts["with_header"] = false;
     CodeGenerator cg(funcName + ".c", cgOpts);
@@ -458,10 +533,62 @@ int main()
     cg.add(Geq);
     cg.add(nlpBounds);
     cg.add(barrierClass);
-    cg.generate();
+    if (!qpOnly) cg.generate();
 
-    // 3. Compile both into shared libraries (-O3, position independent).
-    for (const std::string& name : {nlpName, funcName}) {
+    // 2b. Ablation baseline: a one-step (zero-horizon) CBF-QP safety filter. For the measured x and a nominal
+    //     input un (the first input of an NMPC without barriers), the QP over du = u - un:
+    //       min du' du   s.t.  glb - g(x, un) <= A du <= gub - g(x, un),   A = dg/du at un
+    //     with g = [grasp equalities Geq; base and payload input bounds; pelvis-frame hand commands Cmd;
+    //               every barrier: (1 - beta) h(x) - h(Fd(x, u)) <= 0; palm: same with betaPalm].
+    //     Geq, the bounds and Cmd are affine in u (exact); only the barriers are linearized at un.
+    std::vector<std::string> names;
+    if (!qpOnly) names = {nlpName, funcName};
+    if (qpFilter) {
+        SX unom = SX::sym("un", nu);
+        SX xs = SX::sym("xs", nx);
+        SX us = SX::sym("us", nu);
+        std::vector<SX> gq;
+        std::vector<double> qlb, qub;
+        gq.push_back(Geq(std::vector<SX>{xs, us})[0]);
+        for (int j = 0; j < 24; j++) { qlb.push_back(0); qub.push_back(0); }
+        std::vector<SX> ubx;
+        for (int j : idxB) ubx.push_back(us(j));
+        gq.push_back(SX::vertcat(ubx));
+        for (size_t j = 0; j < idxB.size(); j++) { qlb.push_back(lbB[j]); qub.push_back(ubB[j]); }
+        gq.push_back(Cmd(std::vector<SX>{xs, us})[0]);
+        for (int h = 0; h < 4; h++) for (int j = 0; j < 6; j++) { qlb.push_back(-P.cmd_max[j]); qub.push_back(P.cmd_max[j]); }
+        SX xn1 = Fd(std::vector<SX>{xs, us})[0];
+        SX h0 = Hf(std::vector<SX>{xs, obsPar})[0];
+        SX h1 = Hf(std::vector<SX>{xn1, obsPar})[0];
+        SX cq = SX::zeros(nh, 1);
+        for (int j = 0; j < nh; j++) cq(j) = (1 - beta[j]) * h0(j) - h1(j);
+        gq.push_back(cq);
+        for (int j = 0; j < nh; j++) { qlb.push_back(-inf); qub.push_back(0); }
+        if (P.palmMaxDeg > 0.0) {
+            gq.push_back(Hp(std::vector<SX>{xs})[0] * (1 - P.betaPalm) - Hp(std::vector<SX>{xn1})[0]);
+            for (int h = 0; h < 4; h++) { qlb.push_back(-inf); qub.push_back(0); }
+        }
+        SX gqv = SX::vertcat(gq);
+        SX Aq = SX::jacobian(gqv, us);
+        Function gfun("gq", {xs, us, obsPar}, {gqv, Aq});
+        SX gn = gfun(std::vector<SX>{xs, unom, obsPar})[0];
+        SX An = gfun(std::vector<SX>{xs, unom, obsPar})[1];
+        // lba = glb - g(x, un), uba = gub - g(x, un) (+-inf stays +-inf)
+        Function qpData("qp_data", {xs, unom, obsPar}, {densify(An), gn},
+                        {"x", "un", "obs"}, {"A", "g"});
+        Function qpBounds("qp_bounds", std::vector<SX>{}, {SX(DM(qlb)), SX(DM(qub))},
+                          std::vector<std::string>{}, {"lbg", "ubg"});
+        const std::string qpName = baseName + "_qp";
+        CodeGenerator cq2(qpName + ".c", cgOpts);
+        cq2.add(qpData);
+        cq2.add(qpBounds);
+        cq2.generate();
+        names.push_back(qpName);
+        std::cout << "QP filter: " << nu << " variables, " << qlb.size() << " constraints" << std::endl;
+    }
+
+    // 3. Compile into shared libraries (-O3, position independent).
+    for (const std::string& name : names) {
         const std::string command = "gcc -fPIC -shared -O3 " + name + ".c -o " + name + ".so -lm";
         std::cout << command << std::endl;
         const auto t0 = std::chrono::steady_clock::now();

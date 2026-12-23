@@ -349,6 +349,26 @@ namespace
       }
     }
     mj_step(m, d);
+    // [video] COOP_QPOS_LOG=path: time and qpos at 30 Hz (sim time), for offline rendering of ablation clips
+    // (simulate/scripts/render_qpos_video.py). Binary: int32 nq, then per frame double time, nq doubles.
+    {
+      static FILE *qlog = nullptr;
+      static bool qlogTried = false;
+      static double qlogNext = 0.0;
+      if (!qlogTried) {
+        qlogTried = true;
+        if (const char *path = std::getenv("COOP_QPOS_LOG")) {
+          qlog = std::fopen(path, "wb");
+          if (qlog) { const int nq = m->nq; std::fwrite(&nq, sizeof(int), 1, qlog); }
+        }
+      }
+      if (qlog && d->time >= qlogNext) {
+        std::fwrite(&d->time, sizeof(double), 1, qlog);
+        std::fwrite(d->qpos, sizeof(double), m->nq, qlog);
+        std::fflush(qlog);
+        qlogNext = d->time + 1.0 / 30.0;
+      }
+    }
     multi_io->writeSensors(d);
     // [coop] ground-truth poses for g1_coop_nmpc, and requests from it or from a test script
     multi_io->writeWorld(d);

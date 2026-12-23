@@ -9,11 +9,11 @@
   <visual>
     <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0.9 0.9 0.9"/>
     <rgba haze="0.15 0.25 0.35 1"/>
-    <global azimuth="-120" elevation="-25"/>
+    <global cameraid="0" azimuth="-120" elevation="-25"/>
   </visual>
   <asset>
     <model name="g1" file="scene_g1_27dof_handcontact.xml"/>
-    <texture type="skybox" builtin="flat" rgb1="0 0 0" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.55 0.7 0.85" rgb2="0.95 0.97 1.0" width="512" height="3072"/>
     <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
   </asset>
@@ -39,6 +39,7 @@
          (identity for G1 #1, Rz(180 deg) for G1 #2). -->
     <body name="payload" pos="-0.2981 0.2126 0.8500" euler="0 0 -89.67">
       <freejoint name="payload_free"/>
+      <camera name="video_follow" mode="trackcom" pos="-0.900 -2.500 1.400" xyaxes="0.9409 -0.3387 0.0000 0.1579 0.4386 0.8847" fovy="50"/>
       <geom name="payload_box" type="box" size="0.295 0.1925 0.0825" pos="0 0 0.14" mass="2.0" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
       <site name="grasp_site_1L" pos="-0.25  0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
       <site name="grasp_site_1R" pos="-0.25 -0.20 0" size="0.015" rgba="0 0.45 0.74 1"/>
@@ -49,7 +50,7 @@
     <!-- The scenario part (obstacles, reference path) is written by simulate/scripts/make_coop_scene.py
          into scene_two_g1_coop_<name>.xml. This template holds the advisor's scenario. -->
     <!-- SCENARIO BEGIN (written by simulate/scripts/make_coop_scene.py) -->
-    <geom name="bar_3" type="cylinder" pos="0.710 0.256 1.220" size="0.125 0.305" zaxis="0.9990 0.0448 0" rgba="0.18 0.30 0.78 0.6" contype="0" conaffinity="0"/>
+    <geom name="bar_3" type="cylinder" pos="0.710 0.256 1.220" size="0.125 0.305" zaxis="0.9990 0.0448 0.0000" rgba="0.18 0.30 0.78 0.6" contype="1" conaffinity="1"/>
     <geom name="bar_3_string_0" type="cylinder" pos="0.466 0.245 1.772" size="0.004 0.428" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
     <geom name="bar_3_string_1" type="cylinder" pos="0.954 0.267 1.772" size="0.004 0.428" rgba="0.2 0.2 0.2 0.8" contype="0" conaffinity="0"/>
     <geom name="bar_3_cbf_0" type="sphere" pos="0.456 0.244 1.220" size="0.135" rgba="0.18 0.30 0.78 0.12" contype="0" conaffinity="0"/>

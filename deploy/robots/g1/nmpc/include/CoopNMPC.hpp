@@ -39,6 +39,7 @@ private:
     std::vector<double> lbg_, ubg_;   // constraint bounds of the NLP
     std::vector<double> cls_;         // barrier class (1..5) of each barrier
     int nh_;                          // barriers per node
+    int nSlots_;                      // obstacle slots of this .so (COOP_NOBS_SLOTS unless built for an ablation)
 
     // Warm start and last solution
     bool firstSolve_;
@@ -55,7 +56,13 @@ private:
 public:
     // nlpLib, funcLib: paths of the two .so files. Prints and exits if one cannot be loaded.
     // linearSolver: "ma57" (default) or "mumps" (what the MATLAB run used).
-    CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver = "ma57");
+    // Ablations (branch ablations_ral): the horizon N and the number of obstacle slots are read from the .so;
+    // maxIter / tol > 0 override params().ipoptMaxIter / ipoptTol (e.g. 100 / 1e-6 for converged solves).
+    CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver = "ma57",
+             int maxIter = -1, double tol = -1.0);
+    int numSlots() const { return nSlots_; }
+    int numConstraints() const { return static_cast<int>(lbg_.size()); }
+    int numVariables() const { return COOP_NX * (params_.N + 1) + COOP_NU * params_.N; }
 
     // Forget the warm start: the next solve starts like the first step of the MATLAB loop.
     void reset();

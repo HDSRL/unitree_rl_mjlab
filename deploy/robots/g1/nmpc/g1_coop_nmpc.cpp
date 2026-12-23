@@ -19,6 +19,8 @@
 // Procedure and phases: doc/coop_nmpc.md.
 
 #include <algorithm>
+#include <array>
+#include <deque>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -735,7 +737,10 @@ static std::vector<double> simExtras(const simWorldIPC& w, const double x[COOP_N
         e.push_back(g_mocapLog.rejected[i]);
     }
     e.push_back(g_mocapLog.ok);
-    for (double v : g_obsPar) e.push_back(v);
+    // the log has COOP_NOBS_SLOTS slot columns: an ablation solver with other slot counts logs its first ones,
+    // padded with zeros (off)
+    for (int i = 0; i < COOP_NOBS_PAR * COOP_NOBS_SLOTS; i++)
+        e.push_back(i < static_cast<int>(g_obsPar.size()) ? g_obsPar[i] : 0.0);
     e.push_back(g_refTime);
     return e;
 }
@@ -759,13 +764,159 @@ static const char* commandProblemBasic(const coopCommandIPC& c)
     for (int i = 0; i < 3; i++)
         if (!std::isfinite(c.vel[i])) return "walking command not finite";
     for (int i = 0; i < 6; i++)
-        if (!std::isfinite(c.hand_pos[i]) || std::fabs(c.hand_pos[i]) > 1.0) return "hand position not finite or > 1 m";
+        // 1.2 m (was 1.0): a garbage check only; the command monitor's palm box (z up to 1.10 m) is the real limit, and
+        // 1.0 rejected legitimate palm targets between 1.0 and 1.1 m (box lifted over an obstacle). ablations_ral 2026-12-22
+        if (!std::isfinite(c.hand_pos[i]) || std::fabs(c.hand_pos[i]) > 1.2) return "hand position not finite or > 1.2 m";
     for (int h = 0; h < 2; h++) {
         double n2 = 0.0;
         for (int i = 0; i < 4; i++) n2 += c.hand_quat[4 * h + i] * c.hand_quat[4 * h + i];
         if (!std::isfinite(n2) || std::fabs(std::sqrt(n2) - 1.0) > 0.01) return "hand rotation not a unit quaternion";
     }
     return nullptr;
+}
+
+// ---------------------------------------------------------------- ablations (branch ablations_ral, SIM ONLY)
+// --solver NAME: another solver variant (NAME_nlp.so / NAME_funcs.so, built by g1_coop_nmpc_formulation --name).
+// --qp NAME_qp [--qp-iters n]: baseline, the NMPC's first input filtered by a one-step CBF-QP (see
+//     nmpc/ablation/coop_ablation.cpp); the hand targets then come from the model with the FILTERED input.
+// --cmd-delay d: each robot receives its NMPC commands d steps (d x 100 ms) late (hold the last one meanwhile).
+// Refused with --hardware.
+struct AblationSim
+{
+    std::string qpName;
+    int qpIters = 1;
+    int cmdDelay = 0;
+    casadi::Function qpData, qpSolver;
+    std::vector<double> qlb, qub;
+    int nq = 0;
+    int qpFails = 0;
+};
+static AblationSim g_abl;
+
+static void ablationLoadQp()
+{
+    if (g_abl.qpName.empty()) return;
+    g_abl.qpData = casadi::external("qp_data", g_abl.qpName + ".so");
+    casadi::Function qb = casadi::external("qp_bounds", g_abl.qpName + ".so");
+    std::vector<casadi::DM> b = qb(std::vector<casadi::DM>{});
+    g_abl.qlb = b[0].nonzeros();
+    g_abl.qub = b[1].nonzeros();
+    g_abl.nq = static_cast<int>(g_abl.qlb.size());
+    casadi::SpDict qp = {{"h", casadi::Sparsity::dense(COOP_NU, COOP_NU)}, {"a", casadi::Sparsity::dense(g_abl.nq, COOP_NU)}};
+    casadi::Dict o;
+    o["printLevel"] = "none";
+    o["error_on_fail"] = false;
+    g_abl.qpSolver = casadi::conic("cbfqp", "qpoases", qp, o);
+    std::printf("[ablation] CBF-QP filter %s: %d constraints, up to %d linearizations\n", g_abl.qpName.c_str(), g_abl.nq,
+                g_abl.qpIters);
+}
+
+// Filter u (in place) through the one-step CBF-QP. Returns false if a QP failed (u = 0: stop).
+static bool ablationFilter(const double x[COOP_NX], double u[COOP_NU], const std::vector<double>& obs)
+{
+    const std::vector<double> un(u, u + COOP_NU);
+    std::vector<double> ui = un;
+    for (int it = 0; it < g_abl.qpIters; it++) {
+        std::vector<casadi::DM> d = g_abl.qpData(std::vector<casadi::DM>{
+            casadi::DM(std::vector<double>(x, x + COOP_NX)), casadi::DM(ui), casadi::DM(obs)});
+        const std::vector<double> g = d[1].nonzeros();
+        double worst = 0.0;
+        std::vector<double> lba(g_abl.nq), uba(g_abl.nq);
+        for (int j = 0; j < g_abl.nq; j++) {
+            worst = std::max(worst, std::max(g_abl.qlb[j] - g[j], g[j] - g_abl.qub[j]));
+            lba[j] = std::isinf(g_abl.qlb[j]) ? g_abl.qlb[j] : g_abl.qlb[j] - g[j];
+            uba[j] = std::isinf(g_abl.qub[j]) ? g_abl.qub[j] : g_abl.qub[j] - g[j];
+        }
+        if (it > 0 && worst < 1e-6) break;
+        std::vector<double> lin(COOP_NU);
+        for (int j = 0; j < COOP_NU; j++) lin[j] = ui[j] - un[j];
+        casadi::DMDict arg;
+        arg["h"] = casadi::DM::eye(COOP_NU);
+        arg["g"] = lin;
+        arg["a"] = d[0];
+        arg["lba"] = lba;
+        arg["uba"] = uba;
+        casadi::DMDict res = g_abl.qpSolver(arg);
+        if (!g_abl.qpSolver.stats().at("success").as_bool()) {
+            for (int j = 0; j < COOP_NU; j++) u[j] = 0.0;
+            g_abl.qpFails++;
+            return false;
+        }
+        const std::vector<double> dd = res.at("x").nonzeros();
+        for (int j = 0; j < COOP_NU; j++) ui[j] += dd[j];
+    }
+    for (int j = 0; j < COOP_NU; j++) u[j] = ui[j];
+    return true;
+}
+
+// --cbfqp-only (with --qp): the pure reactive baseline, NO NMPC. A nominal tracking controller (below) gives u,
+// the one-step CBF-QP makes it safe. Gains [1/s]: box position / orientation, pelvis position / heading.
+static bool g_cbfqpOnly = false;
+static void nominalInput(const double x[COOP_NX], const double ref[COOP_NREF], const CoopNMPCParams& P, double u[COOP_NU])
+{
+    const double Kp = 1.0, Kr = 1.0, Kb = 1.0, Kpsi = 1.0;
+    for (int j = 0; j < COOP_NU; j++) u[j] = 0.0;
+    const Eigen::Vector3d po(x[54], x[55], x[56]);
+    const Eigen::Matrix3d Ro = stateRot(x + 57);
+    const Eigen::Vector3d pd(ref[0], ref[1], ref[2]);
+    const Eigen::Matrix3d Rd = stateRot(ref + 3);
+    const Eigen::Matrix3d E = Rd * Ro.transpose();           // rotation still to go (world frame)
+    const Eigen::Vector3d eR = 0.5 * Eigen::Vector3d(E(2, 1) - E(1, 2), E(0, 2) - E(2, 0), E(1, 0) - E(0, 1));
+    Eigen::Vector3d vo = Eigen::Vector3d(ref[12], ref[13], ref[14]) + Kp * (pd - po);
+    Eigen::Vector3d wo = Eigen::Vector3d(ref[15], ref[16], ref[17]) + Kr * eR;
+    for (int k = 0; k < 3; k++) {
+        vo[k] = std::max(-P.uo_max[k], std::min(P.uo_max[k], vo[k]));
+        wo[k] = std::max(-P.uo_max[3 + k], std::min(P.uo_max[3 + k], wo[k]));
+    }
+    for (int k = 0; k < 3; k++) { u[30 + k] = vo[k]; u[33 + k] = wo[k]; }
+    // hands: rigidly with the box (the grasp equalities S u_i = A_i u_o)
+    for (int h = 0; h < 4; h++) {
+        const Eigen::Vector3d ph(x[6 + 12 * h], x[7 + 12 * h], x[8 + 12 * h]);
+        const Eigen::Vector3d vh = vo + wo.cross(ph - po);
+        const int o = P.rob[h] * 15 + 3 + 6 * P.side[h];
+        for (int k = 0; k < 3; k++) { u[o + k] = vh[k]; u[o + 3 + k] = wo[k]; }
+    }
+    // bases: each pelvis where the carry pose puts it behind its two hands, facing the box
+    const double boxYaw = std::atan2(Ro(1, 0), Ro(0, 0));
+    for (int i = 0; i < 2; i++) {
+        const int hL = 2 * i, hR = 2 * i + 1;
+        const Eigen::Vector3d m = 0.5 * (Eigen::Vector3d(x[6 + 12 * hL], x[7 + 12 * hL], x[8 + 12 * hL]) +
+                                         Eigen::Vector3d(x[6 + 12 * hR], x[7 + 12 * hR], x[8 + 12 * hR]));
+        const double psiD = wrapToPi(boxYaw + P.Qyaw[hL]);
+        const double fwd = 0.5 * (P.xibar[hL][0] + P.xibar[hR][0]);   // hands' midpoint ahead of the pelvis
+        const Eigen::Vector2d pdes(m[0] - fwd * std::cos(psiD), m[1] - fwd * std::sin(psiD));
+        const Eigen::Vector2d pB(x[3 * i], x[3 * i + 1]);
+        const Eigen::Vector3d vm = vo + wo.cross(m - po);              // the hands' midpoint moves with the box
+        const Eigen::Vector2d vW = Eigen::Vector2d(vm[0], vm[1]) + Kb * (pdes - pB);
+        const double psi = x[3 * i + 2];
+        const double c = std::cos(psi), s = std::sin(psi);
+        double vb[3] = {c * vW[0] + s * vW[1], -s * vW[0] + c * vW[1], wo[2] + Kpsi * wrapToPi(psiD - psi)};
+        for (int k = 0; k < 3; k++) vb[k] = std::max(P.uB_lb[k], std::min(P.uB_ub[k], vb[k]));
+        for (int k = 0; k < 3; k++) u[15 * i + k] = vb[k];
+    }
+}
+
+// --kim-layered (with --qp and a no-CBF solver, e.g. --solver abl/abl_dall): the layered baseline of Kim et al.
+// High level: the zero-horizon CBF-QP filters the nominal tracking input (nominalInput) from the measured state.
+// Its safe payload twist becomes the reference of the mid level: the NMPC WITHOUT barriers tracks it.
+// The reference over the horizon: from the measured box pose at that constant safe twist (the QP has no horizon).
+static bool g_kimLayered = false;
+static void safeReferenceHorizon(const double x[COOP_NX], const double u[COOP_NU], double Ts, int N, std::vector<double>& ref)
+{
+    ref.assign(COOP_NREF * (N + 1), 0.0);
+    const Eigen::Vector3d po(x[54], x[55], x[56]), vo(u[30], u[31], u[32]), wo(u[33], u[34], u[35]);
+    const Eigen::Matrix3d Ro = stateRot(x + 57);
+    for (int k = 0; k <= N; k++) {
+        double* r = ref.data() + COOP_NREF * k;
+        const Eigen::Vector3d pk = po + k * Ts * vo;
+        const double th = (k * Ts * wo).norm();
+        const Eigen::Matrix3d Rk = (th < 1e-12 ? Eigen::Matrix3d::Identity()
+                                                : Eigen::AngleAxisd(th, (k * Ts * wo) / th).toRotationMatrix()) * Ro;
+        for (int i = 0; i < 3; i++) r[i] = pk[i];
+        for (int c = 0; c < 3; c++)
+            for (int rr = 0; rr < 3; rr++) r[3 + 3 * c + rr] = Rk(rr, c);
+        for (int i = 0; i < 3; i++) { r[12 + i] = vo[i]; r[15 + i] = wo[i]; }
+    }
 }
 
 static void publish(int r, int phase, const double vel[3], const coopCommandIPC& hands)
@@ -1468,15 +1619,49 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 scen.referenceHorizon(tRef, P.Ts, P.N, refRate, ref);   // the horizon runs at the clock's rate
                 if (scen.obstaclesFromMocap() && scen.obstaclesTracked())
                     updateTrackedObstacles(mocap, mcfg, scen, now);   // moving obstacles: latest mocap x, y
-                scen.updateSlots(x, obs);              // nearest obstacles to the formation
+                scen.updateSlots(x, obs, nmpc.numSlots());   // nearest obstacles to the formation
                 g_obsPar = obs;                        // for the log (simExtras)
-                const bool ok = nmpc.solve(x, ref, obs);
+                bool ok = true;
+                double solveMs = 0.0;
+                double x1[COOP_NX];
+                if (g_cbfqpOnly) {
+                    // pure reactive baseline: nominal controller + CBF-QP, no NMPC (time = nominal + QP)
+                    const auto tq = std::chrono::steady_clock::now();
+                    nominalInput(x, ref.data(), P, u0);
+                    ok = ablationFilter(x, u0, obs);
+                    solveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tq).count();
+                    if (!ok) std::printf("[ablation] t = %.1f s: CBF-QP failed: zero command\n", t);
+                    nmpc.model(x, u0, x1);
+                    ok = true;   // a failed QP already gives the zero command (stop); let it be sent
+                } else if (g_kimLayered) {
+                    // layered baseline: high-level CBF-QP -> safe payload reference -> NMPC without barriers
+                    const auto tq = std::chrono::steady_clock::now();
+                    double uh[COOP_NU];
+                    nominalInput(x, ref.data(), P, uh);
+                    if (!ablationFilter(x, uh, obs))
+                        std::printf("[ablation] t = %.1f s: high-level CBF-QP failed: zero safe reference velocity\n", t);
+                    std::vector<double> refSafe;
+                    safeReferenceHorizon(x, uh, P.Ts, P.N, refSafe);
+                    const double qpMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tq).count();
+                    ok = nmpc.solve(x, refSafe, obs);
+                    solveMs = qpMs + nmpc.lastSolveMs();
+                    nmpc.firstInput(u0);
+                    nmpc.predictedState(1, x1);
+                } else {
+                    ok = nmpc.solve(x, ref, obs);
+                    solveMs = nmpc.lastSolveMs();
+                    nmpc.firstInput(u0);
+                    nmpc.predictedState(1, x1);
+                }
                 steps++;
                 if (ok) solved++;
-                times.push_back(nmpc.lastSolveMs());
-                nmpc.firstInput(u0);
-                double x1[COOP_NX];
-                nmpc.predictedState(1, x1);
+                times.push_back(solveMs);
+                if (!g_cbfqpOnly && !g_kimLayered && !g_abl.qpName.empty()) {
+                    // ablation baseline: filter the first input, hands from the model with the filtered input
+                    if (!ablationFilter(x, u0, obs))
+                        std::printf("[ablation] t = %.1f s: CBF-QP failed: zero command\n", t);
+                    nmpc.model(x, u0, x1);
+                }
                 coopCommandIPC cand[2];        // the NMPC's command, checked before it is sent
                 for (int r = 0; r < 2; r++) {
                     cand[r] = hands[r];
@@ -1513,6 +1698,26 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 if (why.empty()) {
                     cmdViolations = 0;
                     for (int r = 0; r < 2; r++) {
+                        if (g_abl.cmdDelay > 0) {
+                            // ablation: robot r gets this command cmdDelay steps later; until then the oldest
+                            // queued one (at the start: hold where it is)
+                            static std::deque<std::pair<std::array<double, 3>, coopCommandIPC>> q[2];
+                            static coopCommandIPC holdHands[2];
+                            static bool started[2] = {false, false};
+                            if (!started[r]) { holdHands[r] = hands[r]; started[r] = true; }
+                            q[r].push_back({{u0[15 * r], u0[15 * r + 1], u0[15 * r + 2]}, cand[r]});
+                            hands[r] = cand[r];
+                            if (static_cast<int>(q[r].size()) > g_abl.cmdDelay) {
+                                holdHands[r] = q[r].front().second;
+                                publish(r, COOP_PHASE_RUN, q[r].front().first.data(), q[r].front().second);
+                                q[r].pop_front();
+                            } else {
+                                publish(r, COOP_PHASE_RUN, zero, holdHands[r]);
+                            }
+                            handsOk[r] = hands[r];
+                            for (int i = 0; i < 3; i++) uOk[r][i] = u0[15 * r + i];
+                            continue;
+                        }
                         hands[r] = cand[r];
                         publish(r, COOP_PHASE_RUN, u0 + 15 * r, hands[r]);
                         handsOk[r] = hands[r]; // a safe command to fall back to
@@ -1537,7 +1742,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                 nmpc.barriers(x, obs, h.data());
                 scen.reference(tRef, ref0);
                 const std::vector<double> e = simExtras(logWorld, x, hands, nmpc.params());
-                log.write(t, !ok ? 0 : (why.empty() ? 1 : 3), nmpc.lastSolveMs(), nmpc.lastIterations(), x, u0,
+                log.write(t, !ok ? 0 : (why.empty() ? 1 : 3), solveMs, g_cbfqpOnly ? 0 : nmpc.lastIterations(), x, u0,
                           h.data(), nmpc.graspResidualInf(xp), ref0, e.data());
                 if (now >= nextPrint) {
                     double hmin = 1e9;
@@ -1546,7 +1751,7 @@ static int runSim(CoopNMPC& nmpc, CoopScenario& scen, MeasNoise& noise, const st
                     palmError(x, logWorld, scen, PALM_CONTACT, pe, re);
                     std::printf("t = %5.1f s | solve %4.0f ms | min h = %+.3f | payload (%.2f, %.2f, %.3f) | "
                                 "bases (%.2f, %.2f) (%.2f, %.2f) | palm err %.1f cm%s\n",
-                                t, nmpc.lastSolveMs(), hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe,
+                                t, solveMs, hmin, x[54], x[55], x[56], x[0], x[1], x[3], x[4], 100 * pe,
                                 scen.referencePauseOn() ? (" | reference clock " + std::to_string(tRef).substr(0, 5) + " s").c_str() : "");
                     nextPrint = now + 2.0;
                 }
@@ -1611,12 +1816,14 @@ int main(int argc, char** argv)
     std::string scenario = "advisor";
     std::string estimate;                 // empty: the scenario's payload_estimate
     std::string tag;                      // added to the log name
+    std::string solverName = "./g1_coop_nmpc";   // --solver (ablations, sim only)
     MeasNoise noise;
     bool hardware = false;                // --hardware: no simulator, the real robots and OptiTrack
     bool shadow = false;                  // --shadow: compute and log, the robots only hold
     bool realMocap = false;               // --real-mocap: sim robots, real OptiTrack (calibrated offsets)
     const char* usage =
         "Usage: ./g1_coop_nmpc [--ideal] [--scenario NAME] [--mumps] [--estimate box|palms|hybrid] [--tag NAME]\n"
+        "  sim ablations: [--solver NAME] [--qp NAME_qp [--qp-iters n]] [--cbfqp-only | --kim-layered] [--cmd-delay STEPS]\n"
         "  [--hardware]  real robots and OptiTrack (no simulator; mocap offsets of config/mocap.yaml)\n"
         "  [--shadow]    everything runs and is logged, but the robots only hold (frame check)\n"
         "  [--real-mocap] simulator robots with the real OptiTrack (calibrated offsets): rehearsal, with --shadow\n"
@@ -1632,6 +1839,12 @@ int main(int argc, char** argv)
         else if (arg == "--estimate" && hasValue) estimate = argv[++i];
         else if (arg == "--tag" && hasValue) tag = argv[++i];
         else if (arg == "--hardware") hardware = true;
+        else if (arg == "--solver" && hasValue) solverName = argv[++i];
+        else if (arg == "--qp" && hasValue) g_abl.qpName = argv[++i];
+        else if (arg == "--qp-iters" && hasValue) g_abl.qpIters = std::atoi(argv[++i]);
+        else if (arg == "--cmd-delay" && hasValue) g_abl.cmdDelay = std::atoi(argv[++i]);
+        else if (arg == "--cbfqp-only") g_cbfqpOnly = true;
+        else if (arg == "--kim-layered") g_kimLayered = true;
         else if (arg == "--shadow") shadow = true;
         else if (arg == "--real-mocap") realMocap = true;
         else if (arg == "--noise-palm" && hasValue) noise.palmM = std::atof(argv[++i]) / 100.0;
@@ -1653,7 +1866,21 @@ int main(int argc, char** argv)
     }
 
     CoopScenario scen(scenario, defaultCoopNMPCParams().po0);
-    CoopNMPC nmpc("./g1_coop_nmpc_nlp.so", "./g1_coop_nmpc_funcs.so", linearSolver);
+    if (g_kimLayered && (g_abl.qpName.empty() || g_cbfqpOnly)) {
+        std::cerr << "--kim-layered needs --qp NAME_qp (and a solver without barriers, e.g. --solver abl/abl_dall)" << std::endl;
+        return 1;
+    }
+    if (g_cbfqpOnly && g_abl.qpName.empty()) {
+        std::cerr << "--cbfqp-only needs --qp NAME_qp (the CBF-QP filter)" << std::endl;
+        return 1;
+    }
+    if (hardware && (solverName != "./g1_coop_nmpc" || !g_abl.qpName.empty() || g_abl.cmdDelay > 0 || g_cbfqpOnly || g_kimLayered)) {
+        std::cerr << "--solver, --qp and --cmd-delay are simulation ablations: not with --hardware" << std::endl;
+        return 1;
+    }
+    CoopNMPC nmpc(solverName + "_nlp.so", solverName + "_funcs.so", linearSolver);
+    ablationLoadQp();
+    if (g_abl.cmdDelay > 0) std::printf("[ablation] command delay %d steps (%d ms)\n", g_abl.cmdDelay, 100 * g_abl.cmdDelay);
     if (!estimate.empty()) {
         if (estimate != "box" && estimate != "palms" && estimate != "hybrid") {
             std::cerr << "--estimate must be box, palms or hybrid" << std::endl;

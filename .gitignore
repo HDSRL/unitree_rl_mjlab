@@ -26,3 +26,6 @@ CLAUDE.md
 
 # Mocap_Est (OptiTrack bridge) build
 Mocap_Est/build
+
+# ablation clips and their state logs (videos/ablations, ~0.5 GB): kept out of git
+videos/

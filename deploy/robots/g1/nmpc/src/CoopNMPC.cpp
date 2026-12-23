@@ -1,6 +1,7 @@
 #include "CoopNMPC.hpp"
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -45,9 +46,12 @@ static void requireFile(const std::string& path)
     }
 }
 
-CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver)
+CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const std::string& linearSolver,
+                   int maxIter, double tol)
 {
     params_ = defaultCoopNMPCParams();
+    if (maxIter > 0) params_.ipoptMaxIter = maxIter;
+    if (tol > 0) params_.ipoptTol = tol;
     requireFile(nlpLib);
     requireFile(funcLib);
 
@@ -73,7 +77,7 @@ CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const 
     opts["ipopt.sb"] = "yes";
     opts["ipopt.max_iter"] = params_.ipoptMaxIter;
     opts["ipopt.tol"] = params_.ipoptTol;
-    opts["ipopt.acceptable_tol"] = 1e-10;   // the early "good enough" exit: unreachable too,
+    opts["ipopt.acceptable_tol"] = std::min(1e-10, params_.ipoptTol);   // the early "good enough" exit: unreachable too,
     opts["ipopt.acceptable_iter"] = 1000;   // so it never cuts the 4 iterations short
     // Warm start: stay close to the shifted previous primal-dual solution.
     opts["ipopt.warm_start_init_point"] = "yes";
@@ -83,17 +87,22 @@ CoopNMPC::CoopNMPC(const std::string& nlpLib, const std::string& funcLib, const 
     opts["ipopt.linear_solver"] = linearSolver;
     solver_ = casadi::nlpsol("solver", "ipopt", nlpLib, opts);
 
+    // Horizon and obstacle slots from the .so (ablations build other N and slot counts):
+    // nz = NX (N+1) + NU N, np = NX + NU + NREF (N+1) + NOBS_PAR K.
+    const int nz = static_cast<int>(solver_.nnz_in("x0"));
+    params_.N = (nz - COOP_NX) / (COOP_NX + COOP_NU);
     const int N = params_.N;
-    const int nP = COOP_NX + COOP_NU + COOP_NREF * (N + 1) + COOP_NOBS_PAR * COOP_NOBS_SLOTS;
-    if (static_cast<int>(solver_.nnz_in("x0")) != COOP_NX * (N + 1) + COOP_NU * N ||
-        static_cast<int>(solver_.nnz_in("lam_g0")) != static_cast<int>(lbg_.size()) ||
-        static_cast<int>(solver_.nnz_in("p")) != nP) {
-        std::cerr << "CoopNMPC: the .so files do not match coop_nmpc_params.hpp (N = " << N
-                  << ", obstacle slots = " << COOP_NOBS_SLOTS << "); run ./g1_coop_nmpc_formulation again" << std::endl;
+    const int npRest = static_cast<int>(solver_.nnz_in("p")) - (COOP_NX + COOP_NU + COOP_NREF * (N + 1));
+    nSlots_ = npRest / COOP_NOBS_PAR;
+    if (COOP_NX * (N + 1) + COOP_NU * N != nz || npRest % COOP_NOBS_PAR != 0 || nSlots_ < 0 ||
+        static_cast<int>(solver_.nnz_in("lam_g0")) != static_cast<int>(lbg_.size())) {
+        std::cerr << "CoopNMPC: the .so files do not match (N = " << N << ", obstacle slots = " << nSlots_
+                  << "); run ./g1_coop_nmpc_formulation again" << std::endl;
         exit(1);
     }
     std::cout << "CoopNMPC: " << solver_.nnz_in("x0") << " variables, " << lbg_.size()
-              << " constraints, " << nh_ << " barriers per node, linear solver " << linearSolver << std::endl;
+              << " constraints, " << nh_ << " barriers per node, N = " << N << ", " << nSlots_
+              << " obstacle slots, linear solver " << linearSolver << std::endl;
 
     xSol_.assign(COOP_NX * (N + 1), 0.0);
     uSol_.assign(COOP_NU * N, 0.0);
@@ -121,9 +130,9 @@ bool CoopNMPC::solve(const double x[COOP_NX], const std::vector<double>& ref, co
 {
     const int N = params_.N;
     if (static_cast<int>(ref.size()) != COOP_NREF * (N + 1) ||
-        static_cast<int>(obs.size()) != COOP_NOBS_PAR * COOP_NOBS_SLOTS) {
+        static_cast<int>(obs.size()) != COOP_NOBS_PAR * nSlots_) {
         std::cerr << "CoopNMPC::solve: ref needs " << COOP_NREF * (N + 1) << " numbers, obs "
-                  << COOP_NOBS_PAR * COOP_NOBS_SLOTS << std::endl;
+                  << COOP_NOBS_PAR * nSlots_ << std::endl;
         exit(1);
     }
 

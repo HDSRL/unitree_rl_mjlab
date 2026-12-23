@@ -102,6 +102,13 @@ target_include_directories(g1_mocap_check PRIVATE nmpc/include)
 target_link_libraries(g1_mocap_check yaml-cpp pthread)
 target_compile_definitions(g1_mocap_check PRIVATE MOCAP_CONFIG="${PROJECT_SOURCE_DIR}/config/mocap.yaml")
 
+# Ablations for the RA-L paper (branch ablations_ral): the --ideal loop with metrics, latency and a CBF-QP baseline.
+add_executable(coop_ablation nmpc/ablation/coop_ablation.cpp nmpc/src/CoopNMPC.cpp nmpc/src/CoopScenario.cpp)
+target_include_directories(coop_ablation PRIVATE nmpc/include)
+target_link_libraries(coop_ablation casadi)
+target_compile_definitions(coop_ablation PRIVATE LOG_DIR="${PROJECT_SOURCE_DIR}/log"
+                                                SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios")
+
 target_compile_definitions(g1_coop_nmpc PRIVATE LOG_DIR="${PROJECT_SOURCE_DIR}/log"
                                                SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios"
                                                MOCAP_CONFIG="${PROJECT_SOURCE_DIR}/config/mocap.yaml")

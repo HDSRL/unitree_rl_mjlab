@@ -1,0 +1,10 @@
+# Mass ablation (RA-L): stage10_eight (hardware figure 8) with a 6 kg box. NMPC kinematic: mass unmodeled.
+sim_start: [-0.289, 0.211, -87.43]
+sim_robots: [[-0.292, 0.723, -86.65], [-0.285, -0.300, 91.78]]
+sim_box_offset: [-0.002, -0.009, 0.0, -2.24]
+sim_box: {mass: 6}
+grasp_monitor: {start_z_m: 0.1}    # heavier box: palms up to 10 cm vertically from the nominal grasp at the start
+tsim: 130
+waypoints:
+  - [0.0, 0.0, 0.85,  0,  0, 0,  4]   # settle at the hold height
+trajectory: {type: eight, semi_axes: [0.5, 1.45], period: 120, laps: 1, heading: tangent}   # A leads backward, toward room +x

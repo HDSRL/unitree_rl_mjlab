@@ -32,6 +32,7 @@ import os
 import re
 import sys
 
+import numpy as np
 import yaml
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -145,11 +146,46 @@ def scenario_block(scen):
     return "\n".join(lines)
 
 
+def add_video_camera(xml, offset):
+    """Video (RA-L ablation clips): a camera that rides with the box at `offset` (scenario frame: x from robot A to
+    robot B, z up) and looks at it (mode trackcom: follows the box's position, keeps its own orientation), made the
+    viewer's start camera (visual/global cameraid, found by compiling the scene)."""
+    d = np.array(offset, dtype=float)
+    z = d / np.linalg.norm(d)                       # camera z points from the box to the camera (it looks along -z)
+    x = np.cross([0.0, 0.0, 1.0], z)
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    cam = (f'\n      <camera name="video_follow" mode="trackcom" pos="{d[0]:.3f} {d[1]:.3f} {d[2]:.3f}" '
+           f'xyaxes="{x[0]:.4f} {x[1]:.4f} {x[2]:.4f} {y[0]:.4f} {y[1]:.4f} {y[2]:.4f}" fovy="50"/>')
+    xml, k = re.subn(r'(<body name="payload"[^>]*>\s*<freejoint name="payload_free"/>)', lambda m: m.group(1) + cam, xml)
+    assert k == 1, "payload freejoint"
+    # a light gradient sky instead of the black one (looks better in clips; no effect on the physics)
+    xml, k = re.subn(r'<texture type="skybox" builtin="flat" rgb1="0 0 0" rgb2="0 0 0"',
+                     '<texture type="skybox" builtin="gradient" rgb1="0.55 0.7 0.85" rgb2="0.95 0.97 1.0"', xml, count=1)
+    return xml
+
+
+def set_start_camera(out):
+    import mujoco
+    m = mujoco.MjModel.from_xml_path(out)
+    cid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_CAMERA, "video_follow")
+    with open(out) as f:
+        xml = f.read()
+    xml, k = re.subn(r'<global ', f'<global cameraid="{cid}" ', xml, count=1)
+    assert k == 1, "visual/global"
+    with open(out, "w") as f:
+        f.write(xml)
+    return cid
+
+
 def main():
-    if len(sys.argv) != 2:
+    video = "--video" in sys.argv
+    solid_bars = "--solid-bars" in sys.argv   # bars collide with the box and robots (ablation clips; default: visual only)
+    args = [a for a in sys.argv[1:] if a not in ("--video", "--solid-bars")]
+    if len(args) != 1:
         print(__doc__)
         sys.exit(1)
-    path = sys.argv[1]
+    path = args[0]
     with open(path) as f:
         scen = yaml.safe_load(f)
     name = scen.get("name") or os.path.splitext(os.path.basename(path))[0]
@@ -227,9 +263,16 @@ def main():
     xml = xml.replace("  <!-- Two G1s carrying a box:",
                       f"  <!-- GENERATED from {os.path.relpath(path, REPO)} by simulate/scripts/make_coop_scene.py: edit the scenario, not this file.\n"
                       "       Two G1s carrying a box:", 1)
+    if solid_bars:
+        xml, k = re.subn(r'(<geom name="bar_\d+" [^>]*?)contype="0" conaffinity="0"', r'\1contype="1" conaffinity="1"', xml)
+        print(f"solid bars: {k}")
+    if video:
+        xml = add_video_camera(xml, scen.get("video_camera", [-0.9, -2.5, 1.4]))
     out = os.path.join(XML_DIR, f"scene_two_g1_coop_{name}.xml")
     with open(out, "w") as f:
         f.write(xml)
+    if video:
+        print(f"video camera: id {set_start_camera(out)} (start camera)")
     print(f"wrote {os.path.relpath(out, REPO)}")
 
 

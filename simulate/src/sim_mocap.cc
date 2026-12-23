@@ -123,7 +123,13 @@ int main(int argc, char** argv)
 {
     const int port = argc > 1 ? std::atoi(argv[1]) : 15000;
     const double rate = argc > 2 ? std::atof(argv[2]) : 120.0;
-    const std::vector<std::vector<double>> obstacles = argc > 3 ? sceneObstacles(argv[3]) : std::vector<std::vector<double>>{};
+    std::vector<std::vector<double>> obstacles = argc > 3 ? sceneObstacles(argv[3]) : std::vector<std::vector<double>>{};
+    if (3 + obstacles.size() > 8) {
+        // more posts than mocap bodies (e.g. forest, 14): such a scenario has its obstacles in the YAML, not from
+        // mocap, so send only G1_A, G1_B and Payload (ablation clips, 2026-12-20)
+        std::cerr << "sim_mocap: " << obstacles.size() << " posts > 5: not sent (the scenario's obstacles are used)" << std::endl;
+        obstacles.clear();
+    }
     const std::vector<std::pair<int, std::vector<double>>> bars = argc > 3 ? sceneBars(argv[3]) : std::vector<std::pair<int, std::vector<double>>>{};
     const std::vector<std::pair<int, BarMotion>> motions = argc > 3 ? sceneBarMotions(argv[3]) : std::vector<std::pair<int, BarMotion>>{};
     std::signal(SIGINT, onSignal);

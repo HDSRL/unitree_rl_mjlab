@@ -75,7 +75,7 @@ private:
     double startX_ = 0.0, startY_ = 0.0, startYaw_ = 0.0;   // the scenario frame in the world (setStart)
     // Obstacles: x, y, z (height of the sphere center), radius.
     std::vector<std::vector<double>> obs_;
-    int slot_[COOP_NOBS_SLOTS];        // obstacle in each slot (-1 = off)
+    int slot_[64];                     // obstacle in each slot (-1 = off); the first K are used (ablations: K != 6)
     int warnCooldown_;                 // steps until the "too many obstacles near" warning may repeat
     std::string simGrasp_;             // sim only: tape (default) or rest (untaped), see make_coop_scene.py
     double palmTilt_[4];               // each palm turned up-and-in by this angle [rad] (0 = facing)
@@ -198,7 +198,7 @@ public:
     // Put the obstacles nearest to the formation in the slots and write the solver's obstacle
     // parameters (COOP_NOBS_PAR per slot). "Nearest": to the closest of the payload and the two
     // pelvises, all taken from the state x. Warns if a near obstacle got no slot.
-    void updateSlots(const double x[COOP_NX], std::vector<double>& obsPar);
+    void updateSlots(const double x[COOP_NX], std::vector<double>& obsPar, int K = COOP_NOBS_SLOTS);
     void resetSlots();
 
     // Obstacles from motion capture (obstacles_mocap: {mode: static | tracked, max_offset_m, max_height_offset_m}):
