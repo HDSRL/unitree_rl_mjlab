@@ -55,6 +55,8 @@ RUNS = [
     ("E", "d300", "advisor", "d300"),
     # repeats 2-4 of the delay study (run-to-run variability; record_closed_loop_repeats.sh)
     *[("E", f"d{ms}_r{r}", "advisor", f"d{ms:03d}_r{r}") for r in (2, 3, 4) for ms in (0, 100, 200, 300)],
+    # delay study on the figure 8 of the mass study (mass_eight_2kg), 3 repeats per delay (record_delay_eight.sh)
+    *[("E8", f"d{ms}_r{r}", "mass_eight_2kg", f"eight_d{ms:03d}_r{r}") for r in (1, 2, 3) for ms in (0, 100, 200, 300, 500)],
     ("F", "forest_ours", "forest", "ours"), ("F", "forest_cbfqp", "forest", "cbfqp"),
     ("F", "slalom_ours", "slalom", "nominal4"), ("F", "slalom_cbfqp", "slalom", "cbfqp"),
     ("F", "forest_kim", "forest", "kim"), ("F", "slalom_kim", "slalom", "kim"),

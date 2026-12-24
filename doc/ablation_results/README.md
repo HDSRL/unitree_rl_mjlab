@@ -27,6 +27,7 @@ write-up of the method behind them: `doc/ablations_ral.md`. Clips are not in git
 | `fig_cl_D_duck` | payload-obstacle CBF on / off, duck under a solid bar | ours ducks to 0.776 m, >= 7.4 cm clearance, no contact; without II the box hits the bar (up to 31 N for 20 s) |
 | `fig_cl_E_delay` | command delay to each robot (advisor path; 4 runs per level) | 0 / 100 / 200 ms complete (100 ms: 3 of 4; the first run may have been disturbed by other load on the PC); 300 ms: grasp monitor stops 4 of 4 runs at 8.5-9.4 s (palms drift ~8 cm apart) |
 | `fig_cl_F_baseline` | baselines (forest, slalom) | see table below |
+| `fig_cl_E8_delay_eight` | command delay on the figure 8 of the mass study (`mass_eight_2kg`), 3 runs per delay, nothing else running on the PC | 0 / 100 / 200 ms: 3/3 runs complete, payload RMS 1.0 / 1.4 / 1.0 cm (run-to-run variation, no trend); 300 ms: 1/3 (two stopped by the grasp monitor at 26 and 33 s); 500 ms: 0/3 (stopped at 82-86 s, payload error up to ~20 cm before); table `delay_eight_summary.md`; logs `logs/sim_mass_eight_2kg_eight_d*_r*` |
 | `fig_cl_M_mass` | box mass, unmodeled (figure 8) | 2 / 4 / 6 / 8 kg complete, payload RMS 1.0 / 1.2 / 1.5 / 1.7 cm, tape force up to 26 N at 8 kg; 10 kg: a wrist motor trips its safety limit when the box is placed -> both robots Passive |
 
 ### Baselines (`fig_cl_F_baseline`, payload RMS / distance short of the goal at the end)

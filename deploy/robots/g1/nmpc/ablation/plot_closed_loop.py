@@ -38,22 +38,30 @@ def load(study, label):
     return pd.read_csv(f) if os.path.exists(f) else None
 
 
-def series(ax, runs, col, ylabel, title, logy=False, every_s=5.0, limit=None, limit_label=None, mark_neg=False):
+def series(ax, runs, col, ylabel, title, logy=False, every_s=5.0, limit=None, limit_label=None, mark_neg=False,
+           smooth_s=0.0):
     """runs: list of (legend, dataframe). One line with hollow markers per run; optional dashed limit line;
     mark_neg: red x where the value first goes below 0 (contact); a black x where the run was stopped."""
     for i, (name, m) in enumerate(runs):
         if m is None or len(m) == 0:
             continue
         t, y = m["t"].values, m[col].values
+        if smooth_s > 0:   # moving average over smooth_s seconds (e.g. forces oscillating with the gait)
+            n = max(1, int(round(smooth_s / max(np.median(np.diff(t)), 1e-3))))
+            y = pd.Series(y).rolling(n, min_periods=1, center=True).mean().values
         step = max(1, int(round(every_s / max(np.median(np.diff(t)), 1e-3))))
         ax.plot(t, y, color=C[i], marker=MARKERS[i], markevery=step, markerfacecolor="white",
                 markeredgewidth=1.4, label=name, zorder=3)
         if mark_neg and np.any(y < 0):
             k = int(np.argmax(y < 0))
             ax.plot(t[k], y[k], "x", color="red", markersize=12, markeredgewidth=3, zorder=5)
-        stop = m.index[m["ok"].isin([2, 3, 5])]
-        if len(stop):
-            k = stop[0]
+        # safety stop: where the run ended held (the last block of monitor holds at the end of the log); a hold the
+        # run recovered from is not marked
+        held = m["ok"].isin([2, 3, 5]).values
+        if held[-1]:
+            k = len(held) - 1
+            while k > 0 and held[k - 1]:
+                k -= 1
             ax.plot(t[k], y[k], "X", color="black", markersize=10, zorder=5)
     if limit is not None:   # the limit's name goes in the legend (a label on the plot would sit on the data)
         ax.axhline(limit, color="black", ls="--", lw=1.2, zorder=2, label=limit_label)
@@ -166,6 +174,48 @@ def fig_E():
     save(fig, "fig_cl_E_delay")
 
 
+def fig_E8():
+    """Delay on the figure 8 (the mass study's path): all 3 repeats of each delay as time series (one colour per delay),
+    a black X where a run ended held by a safety monitor; summary table over the repeats in delay_eight_summary.md."""
+    delays = (0, 100, 200, 300, 500)
+    fig, ax = plt.subplots(1, 2, figsize=(10, 3.6), layout="constrained")
+    for i, k in enumerate(delays):
+        for r in (1, 2, 3):
+            m = load("E8", f"d{k}_r{r}")
+            if m is None:
+                continue
+            t = m["t"].values
+            n = max(1, int(round(1.0 / max(np.median(np.diff(t)), 1e-3))))
+            for a, y in ((ax[0], m["err_pos"].values),
+                         (ax[1], pd.Series(m["tape_N"].values).rolling(n, min_periods=1, center=True).mean().values)):
+                a.plot(t, y, color=C[i], lw=1.1, alpha=0.9, zorder=3,
+                       label=(f"{k} ms" + (" (no delay)" if k == 0 else "")) if r == 1 else None)
+                held = m["ok"].isin([2, 3, 5]).values
+                if held[-1]:                       # the run ended held: mark where the final hold began
+                    j = len(held) - 1
+                    while j > 0 and held[j - 1]:
+                        j -= 1
+                    a.plot(t[j], y[j], "X", color="black", markersize=9, zorder=5)
+    ax[0].set(xlabel="Time (s)", ylabel="Error (m)", title="Payload Position Error (3 runs per delay)")
+    ax[1].set(xlabel="Time (s)", ylabel="Force (N, 1 s average)", title="Largest Hand-Box (Tape) Force")
+    for a in ax:
+        legend_markers(a, stop=True, loc="best")
+    save(fig, "fig_cl_E8_delay_eight")
+    rows = ["| delay | runs completed | payload RMS [cm] (mean +- sd) | payload max [cm] | max tape force [N] |",
+            "|---|---|---|---|---|"]
+    for k in delays:
+        ms = [m for r in (1, 2, 3) if (m := load("E8", f"d{k}_r{r}")) is not None]
+        if not ms:
+            continue
+        done = [m for m in ms if not m["ok"].isin([2, 3, 5]).any() and m["t"].max() > 125]
+        rms = np.array([np.sqrt(np.mean(m["err_pos"] ** 2)) for m in ms]) * 100
+        mx = np.array([m["err_pos"].max() for m in ms]) * 100
+        tape = max(m["tape_N"].max() for m in ms)
+        rows.append(f"| {k} ms | {len(done)}/{len(ms)} | {rms.mean():.1f} +- {rms.std():.1f} | {mx.mean():.1f} +- {mx.std():.1f} | {tape:.0f} |")
+    open(os.path.join(D, "delay_eight_summary.md"), "w").write("\n".join(rows) + "\n")
+    print("\n".join(rows))
+
+
 def fig_F():
     fig, ax = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
     for a, scen, title in ((ax[0], "forest", "Forest (14 obstacles)"), (ax[1], "slalom", "Slalom")):
@@ -192,7 +242,7 @@ def fig_M():
 
 
 if __name__ == "__main__":
-    for f in (fig_A, fig_B, fig_C, fig_D, fig_E, fig_F, fig_M):
+    for f in (fig_A, fig_B, fig_C, fig_D, fig_E, fig_E8, fig_F, fig_M):
         try:
             f()
         except Exception as e:   # a missing run must not stop the other figures
