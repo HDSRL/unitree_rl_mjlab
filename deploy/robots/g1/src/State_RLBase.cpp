@@ -121,10 +121,9 @@ State_RLBase::State_RLBase(int state_mode, std::string state_string)
         unitree::common::dsl::Parser parser(coop_cfg["go_button"].as<std::string>());
         auto ast = parser.Parse();
         coop_go_check_ = unitree::common::dsl::Compile(*ast);
-        if (param::robot_name == "a") {
-            coop_robot_ = 0;
-        } else if (param::robot_name == "b") {
-            coop_robot_ = 1;
+        // a, b (, c in a 3-robot build): coordinator slot 0, 1 (, 2)
+        if (param::robot_name.size() == 1 && param::robot_name[0] >= 'a' && param::robot_name[0] < 'a' + COOP_MAX_G1) {
+            coop_robot_ = param::robot_name[0] - 'a';
         } else {
             spdlog::warn("{}: needs g1_ctrl --robot a|b; without it this state only stands still", state_string);
         }
@@ -607,8 +606,12 @@ void State_RLBase::coop_update()
         const char* bad = nullptr;
         for (int i = 0; i < 3 && !bad; i++)
             if (!std::isfinite(cmd.vel[i]) || std::fabs(cmd.vel[i]) > (i < 2 ? 1.0 : 1.5)) bad = "walking command";
+        // hand positions: 1.0 m on hardware; 1.2 m in simulation (network lo), the coordinator's own limit there, so a
+        // controller that lifts the box high (palm targets 1.0-1.1 m, inside the command monitor's 1.10 m palm box) is
+        // not frozen by this check (ablations_ral, 2026-12-24: it froze robots in 11 CBF-QP runs)
+        const double handPosMax = (param::network == "lo") ? 1.2 : 1.0;
         for (int i = 0; i < 6 && !bad; i++)
-            if (!std::isfinite(cmd.hand_pos[i]) || std::fabs(cmd.hand_pos[i]) > 1.0) bad = "hand position";
+            if (!std::isfinite(cmd.hand_pos[i]) || std::fabs(cmd.hand_pos[i]) > handPosMax) bad = "hand position";
         for (int h = 0; h < 2 && !bad; h++) {
             double n2 = 0.0;
             for (int i = 0; i < 4; i++) n2 += cmd.hand_quat[4 * h + i] * cmd.hand_quat[4 * h + i];

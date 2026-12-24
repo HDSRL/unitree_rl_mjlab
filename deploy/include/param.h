@@ -47,6 +47,9 @@ inline YAML::Node config;
 // Robot name for multi-robot runs ("a", "b"); empty for a single robot.
 // Set from --robot in helper(); added to log file names.
 inline std::string robot_name;
+// DDS network interface (--network). "lo" = simulation (the sim launchers run g1_ctrl --network lo in a private
+// namespace; a controller on lo cannot reach a real robot); hardware runs use the robot's interface (eth_g1a, ...).
+inline std::string network;
 
 inline std::filesystem::path get_bin_path() {
     std::vector<char> path(1024);
@@ -152,6 +155,7 @@ inline po::variables_map helper(int argc, char** argv)
         exit(0);
     }
     robot_name = vm["robot"].as<std::string>();
+    network = vm["network"].as<std::string>();
 
 #ifndef NDEBUG
     spdlog::set_level(spdlog::level::debug);
