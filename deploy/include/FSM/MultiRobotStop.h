@@ -32,15 +32,14 @@ public:
     // robot_name: "a" or "b" (g1_ctrl --robot). passive_id: FSM id of Passive in config.yaml.
     MultiRobotStop(const std::string& robot_name, int passive_id) : passive_id_(passive_id)
     {
-        if (robot_name == "a") {
-            me_ = 0;
-        } else if (robot_name == "b") {
-            me_ = 1;
+        // a, b (, c in a 3-robot build): robot index 0, 1 (, 2)
+        if (robot_name.size() == 1 && robot_name[0] >= 'a' && robot_name[0] < 'a' + MULTI_G1_MAX_ROBOTS) {
+            me_ = robot_name[0] - 'a';
         } else {
-            spdlog::critical("[multi] --robot must be a or b (got '{}')", robot_name);
+            spdlog::critical("[multi] --robot must be a .. {} (got '{}')", char('a' + MULTI_G1_MAX_ROBOTS - 1), robot_name);
             return;
         }
-        partner_ = 1 - me_;
+        partner_ = (me_ + 1) % MULTI_G1_MAX_ROBOTS;   // two robots: the other one; more: see partnersRunning()
         block_ = ipc_shared_multi_g1::attachShared();
         if (block_) {
             spdlog::info("[multi] shared stop on: robot {} (L2 + B on either remote stops both robots)", name(me_));
@@ -57,8 +56,13 @@ public:
         block_->robot[me_].heartbeat_ns.store(now);
         block_->robot[me_].state.store(current);
 
-        const int64_t partner_beat = block_->robot[partner_].heartbeat_ns.load();
-        const bool partner_running = partner_beat > 0 && now - partner_beat < kPartnerTimeoutNs;
+        // every other robot must be running (two robots: the partner; three: both others)
+        bool partner_running = true;
+        for (int r = 0; r < MULTI_G1_MAX_ROBOTS; r++) {
+            if (r == me_) continue;
+            const int64_t beat = block_->robot[r].heartbeat_ns.load();
+            if (!(beat > 0 && now - beat < kPartnerTimeoutNs)) { partner_running = false; partner_ = r; }
+        }
         const bool active = current != passive_id_;
 
         if (active) {
@@ -99,7 +103,10 @@ public:
                                          "'s g1_ctrl is not running: staying in Passive");
                 return 0;
             }
-            if (block_->stop_all.load() && block_->robot[partner_].state.load() != passive_id_) {
+            bool others_passive = true;
+            for (int r = 0; r < MULTI_G1_MAX_ROBOTS; r++)
+                if (r != me_ && block_->robot[r].state.load() != passive_id_) { others_passive = false; partner_ = r; }
+            if (block_->stop_all.load() && !others_passive) {
                 warnRateLimited(now, "[multi] shared stop: waiting for robot " + std::string(name(partner_)) +
                                          " to reach Passive");
                 return 0;
@@ -146,7 +153,7 @@ private:
         }
     }
 
-    static const char* name(int robot) { return robot == 0 ? "a" : (robot == 1 ? "b" : "?"); }
+    static const char* name(int robot) { return robot == 0 ? "a" : (robot == 1 ? "b" : (robot == 2 ? "c" : "?")); }
 
     static const char* reason(int why)
     {

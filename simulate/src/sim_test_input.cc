@@ -10,6 +10,7 @@
 //                                          (Velocity: LY = forward speed, -LX = sideways, -RX = turn)
 //   ./sim_test_input bands_lower            lower both elastic bands until the feet stand (key 8)
 //   ./sim_test_input bands_off              switch both elastic bands off (key 9)
+//   ./sim_test_input grasp                  release the payload's stand and stick the tape (sim tests)
 //   ./sim_test_input gamepad                give the joystick slots back to the real gamepad
 //
 // Button names: back start LB RB A B X Y up down left right LT RT
@@ -45,8 +46,7 @@ static bool setButton(simJoystickIPC& js, const std::string& name)
 
 static void writeBoth(const simJoystickIPC& js)
 {
-    ipc_sim_multi_g1::writeJoystick(0, js);
-    ipc_sim_multi_g1::writeJoystick(1, js);
+    for (int r = 0; r < SIM_MAX_G1; r++) ipc_sim_multi_g1::writeJoystick(r, js);
 }
 
 // robot: 0 = a, 1 = b, -1 = both.
@@ -62,7 +62,7 @@ static void writeSlots(const simJoystickIPC& js, int robot)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::cerr << "Usage: sim_test_input press LT+up [hold_s] | stick LX LY RX DUR_S | bands_lower | bands_off | gamepad" << std::endl;
+        std::cerr << "Usage: sim_test_input press LT+up [hold_s] | stick LX LY RX DUR_S | bands_lower | bands_off | grasp | gamepad" << std::endl;
         return 1;
     }
     if (!ipc_sim_multi_g1::initSimDataIPC(false)) {
@@ -125,6 +125,11 @@ int main(int argc, char** argv)
         simJoystickIPC none{};
         writeBoth(none);
         std::cout << "sticks lx " << js.lx << " ly " << js.ly << " rx " << js.rx << " for " << dur << " s" << std::endl;
+    } else if (cmd == "grasp") {
+        // the board onto the palms: release its stand and stick the tape (what the coordinator asks at RUN)
+        req.grasp_request = 1;
+        ipc_sim_multi_g1::writeRequest(req);
+        std::cout << "grasp requested (stand released, tape stuck)" << std::endl;
     } else if (cmd == "bands_lower") {
         req.band_request = 1;
         ipc_sim_multi_g1::writeRequest(req);

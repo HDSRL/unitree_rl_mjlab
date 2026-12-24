@@ -19,7 +19,9 @@
 #include <iostream>
 #include <string>
 
-#define COOP_MAX_G1 2
+#ifndef COOP_MAX_G1
+#define COOP_MAX_G1 2   // a 3-robot sim-only build (g1_ctrl3, the 3-robot coordinator) sets -DCOOP_MAX_G1=3
+#endif
 
 // What the coordinator asks of one robot. g1_ctrl uses it only while it is fresh.
 #define COOP_PHASE_WAIT 0      // coordinator waits for both robots: stand still, hands stay
@@ -68,7 +70,11 @@ namespace ipc_coop_nmpc {
 
 constexpr uint32_t kMagic = 0x47314350;  // "G1CP"
 constexpr uint32_t kVersion = 3;   // 2: status carries the measured palms; 3: and the torso pose
+#if COOP_MAX_G1 == 2
 constexpr const char kDefaultShmName[] = "/multi_g1_coop_nmpc_ipc";
+#else   // a team-size build of its own: never the two-robot (hardware) block
+constexpr const char kDefaultShmName[] = "/multi_g1_coop_nmpc_ipc_r3";
+#endif
 
 // Seconds on the monotonic clock. The same clock in every process of this machine,
 // so stamps written by one process can be compared in another.

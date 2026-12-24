@@ -71,6 +71,11 @@ link_libraries(${PROJECT_NAME}_lib)
 
 add_executable(g1_ctrl main.cpp)
 
+# Three-robot simulation only (3-robot milestone): the same controller compiled from the sources with the 3-robot
+# coordinator link and shared stop (their own shared-memory names); --robot a | b | c.
+add_executable(g1_ctrl3 main.cpp ${ADD_SRC_LIST})
+target_compile_definitions(g1_ctrl3 PRIVATE COOP_MAX_G1=3 MULTI_G1_MAX_ROBOTS=3)
+
 # Step-1 check for palm forward kinematics. Run it from build/: ./test_palm_kinematics
 add_executable(test_palm_kinematics tests/test_palm_kinematics.cpp)
 
@@ -90,6 +95,25 @@ find_package(casadi REQUIRED)
 add_executable(g1_coop_nmpc_formulation nmpc/formulation/g1_coop_nmpc_formulation.cpp)
 target_include_directories(g1_coop_nmpc_formulation PRIVATE nmpc/include)
 target_link_libraries(g1_coop_nmpc_formulation casadi)
+
+# N-robot formulation (3-robot milestone): --robots 2 writes the deployed solver's C code, --robots 3 the triangle team
+add_executable(g1_coop_nmpc_formulation_n nmpc/formulation/g1_coop_nmpc_formulation_n.cpp)
+target_include_directories(g1_coop_nmpc_formulation_n PRIVATE nmpc/include)
+target_link_libraries(g1_coop_nmpc_formulation_n casadi)
+
+# 3-robot coordinator, SIMULATION ONLY (3-robot milestone): ground-truth measurement, the 3-robot NMPC, the 3-slot
+# coordinator link and the 3-robot simulator block (both ..._r3, never the two-robot / hardware ones)
+add_executable(g1_coop3_sim nmpc/g1_coop3_sim.cpp nmpc/src/CoopScenario.cpp)
+target_include_directories(g1_coop3_sim PRIVATE nmpc/include ${PROJECT_SOURCE_DIR}/../../../simulate/src)
+target_link_libraries(g1_coop3_sim casadi)
+target_compile_definitions(g1_coop3_sim PRIVATE COOP_MAX_G1=3 SIM_MAX_G1=3 LOG_DIR="${PROJECT_SOURCE_DIR}/log"
+                                                SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios")
+
+# N-robot ideal loop (3-robot milestone): solve times and tracking for 2 vs 3 robots
+add_executable(coop_ideal_n nmpc/ablation/coop_ideal_n.cpp nmpc/src/CoopScenario.cpp)
+target_include_directories(coop_ideal_n PRIVATE nmpc/include)
+target_link_libraries(coop_ideal_n casadi)
+target_compile_definitions(coop_ideal_n PRIVATE SCENARIO_DIR="${PROJECT_SOURCE_DIR}/nmpc/scenarios")
 
 add_executable(g1_coop_nmpc nmpc/g1_coop_nmpc.cpp nmpc/src/CoopNMPC.cpp nmpc/src/CoopScenario.cpp
                             nmpc/src/MocapReceiver.cpp)

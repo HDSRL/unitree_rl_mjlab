@@ -52,9 +52,13 @@ struct SimBoxIndex
     int body = -1;
     int qpos_adr = -1;
     int stand_eq = -1;                       // weld box -> world, active until the grasp
-    int grasp_eq[4] = {-1, -1, -1, -1};      // palm -> box welds, NMPC hand order 1L 1R 2L 2R
+    SimBoxIndex()                            // no weld / tape found yet: -1 (the scene may have no box)
+    {
+        for (int h = 0; h < SIM_NUM_HANDS; h++) { grasp_eq[h] = -1; tape_eq[h] = -1; }
+    }
+    int grasp_eq[SIM_NUM_HANDS];      // palm -> box welds, NMPC hand order 1L 1R 2L 2R
                                              // (all -1 when the box only rests on the palms)
-    int tape_eq[4] = {-1, -1, -1, -1};       // tape: soft welds stuck where the hands are at the grasp
+    int tape_eq[SIM_NUM_HANDS];       // tape: soft welds stuck where the hands are at the grasp
     double tape_limit = 0.0;                 // tape tears above this force [N] (scene numeric tape_limit_N)
 };
 
@@ -63,7 +67,7 @@ class MultiRobotIO
 public:
     MultiRobotIO(const mjModel* m) : m_(m)
     {
-        const char* prefixes[SIM_MAX_G1] = {"a_", "b_"};
+        const char* prefixes[3] = {"a_", "b_", "c_"};   // the first SIM_MAX_G1 are used
         for (int r = 0; r < SIM_MAX_G1; r++) {
             robots_[r] = findRobot(m, prefixes[r]);
         }
@@ -143,7 +147,7 @@ public:
         w.grasp_active = grasp_active_ ? 1 : 0;
         w.grasp_welds = box_.grasp_eq[0] >= 0 ? 1 : 0;
         if (box_.body >= 0) contactForces(m_, d, w);
-        for (int h = 0; h < 4; h++) {
+        for (int h = 0; h < SIM_NUM_HANDS; h++) {
             w.tape_force[h] = tape_force_[h];
             w.tape_broken[h] = tape_broken_[h] ? 1 : 0;
         }
@@ -187,14 +191,14 @@ public:
         if (box_.body < 0 || !req.grasp_request || grasp_active_) return;
         const bool welds = box_.grasp_eq[0] >= 0;
         if (welds) {
-            for (int h = 0; h < 4; h++) d->eq_active[box_.grasp_eq[h]] = 1;
+            for (int h = 0; h < SIM_NUM_HANDS; h++) d->eq_active[box_.grasp_eq[h]] = 1;
         }
         if (box_.tape_eq[0] >= 0) {
-            for (int h = 0; h < 4; h++) {
+            for (int h = 0; h < SIM_NUM_HANDS; h++) {
                 stickTape(m, d, h);
                 d->eq_active[box_.tape_eq[h]] = 1;
             }
-            std::cout << "[sim] tape on all four hands (tears above " << box_.tape_limit << " N)" << std::endl;
+            std::cout << "[sim] tape on all " << SIM_NUM_HANDS << " hands (tears above " << box_.tape_limit << " N)" << std::endl;
         }
         d->eq_active[box_.stand_eq] = 0;
         grasp_active_ = true;
@@ -244,7 +248,7 @@ public:
     void checkTape(const mjModel* m, mjData* d)
     {
         if (box_.tape_eq[0] < 0 || !grasp_active_) return;
-        for (int h = 0; h < 4; h++) {
+        for (int h = 0; h < SIM_NUM_HANDS; h++) {
             if (tape_broken_[h]) continue;
             const int eq = box_.tape_eq[h];
             // The weld's constraint rows: 3 translational, then 3 rotational. Force = the first 3.
@@ -301,10 +305,12 @@ private:
         box_.qpos_adr = m->jnt_qposadr[m->body_jntadr[box_.body]];
         box_.stand_eq = idOrDie(m, mjOBJ_EQUALITY, "payload_stand");
         // Grasp welds are optional: a scene without them lets the box rest on the palms.
-        const char* names[4] = {"grasp_1L", "grasp_1R", "grasp_2L", "grasp_2R"};
-        for (int h = 0; h < 4; h++) box_.grasp_eq[h] = mj_name2id(m, mjOBJ_EQUALITY, names[h]);
-        const char* tapes[4] = {"tape_1L", "tape_1R", "tape_2L", "tape_2R"};
-        for (int h = 0; h < 4; h++) box_.tape_eq[h] = mj_name2id(m, mjOBJ_EQUALITY, tapes[h]);
+        // grasp_1L, grasp_1R, grasp_2L, ... and tape_1L, ...: robot r + 1, side L / R (hand h = 2 r + side)
+        for (int h = 0; h < SIM_NUM_HANDS; h++) {
+            const std::string suffix = std::to_string(h / 2 + 1) + (h % 2 == 0 ? "L" : "R");
+            box_.grasp_eq[h] = mj_name2id(m, mjOBJ_EQUALITY, ("grasp_" + suffix).c_str());
+            box_.tape_eq[h] = mj_name2id(m, mjOBJ_EQUALITY, ("tape_" + suffix).c_str());
+        }
         const int lim = mj_name2id(m, mjOBJ_NUMERIC, "tape_limit_N");
         box_.tape_limit = (lim >= 0) ? m->numeric_data[m->numeric_adr[lim]] : 1e9;
         if (box_.tape_eq[0] >= 0) std::cout << "[sim] tape welds found, limit " << box_.tape_limit << " N" << std::endl;
@@ -315,9 +321,9 @@ private:
     SimBoxIndex box_;
     bool grasp_active_ = false;
     const mjModel* m_;                       // the model, for contact forces in writeWorld()
-    double tape_force_[4] = {0, 0, 0, 0};
-    int tape_over_[4] = {0, 0, 0, 0};        // consecutive steps above the limit
-    bool tape_broken_[4] = {false, false, false, false};
+    double tape_force_[SIM_NUM_HANDS] = {};
+    int tape_over_[SIM_NUM_HANDS] = {};        // consecutive steps above the limit
+    bool tape_broken_[SIM_NUM_HANDS] = {};
 };
 
 // The one physical gamepad, given to both robots through shared memory.
@@ -357,8 +363,7 @@ public:
         // (value > 0.5). Storing the float in the int field would truncate 0.99 to 0.
         js.LT = joystick_->LT.pressed; js.RT = joystick_->RT.pressed;
         js.lx = joystick_->lx(); js.ly = joystick_->ly(); js.rx = joystick_->rx(); js.ry = joystick_->ry();
-        ipc_sim_multi_g1::writeJoystick(0, js);   // robot A
-        ipc_sim_multi_g1::writeJoystick(1, js);   // robot B: same command
+        for (int r = 0; r < SIM_MAX_G1; r++) ipc_sim_multi_g1::writeJoystick(r, js);   // every robot: same command
     }
 
 private:

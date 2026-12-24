@@ -1,0 +1,4 @@
+# 3-robot milestone: the three G1s hold the triangular board standing (closed-loop start-up test).
+tsim: 20
+waypoints:
+  - [0.0, 0.0, 0.85, 0, 5]

@@ -29,7 +29,9 @@
 #include <cstring>
 #include <iostream>
 
-#define MULTI_G1_MAX_ROBOTS 2
+#ifndef MULTI_G1_MAX_ROBOTS
+#define MULTI_G1_MAX_ROBOTS 2   // a 3-robot sim-only build (g1_ctrl3) sets -DMULTI_G1_MAX_ROBOTS=3
+#endif
 
 // Why stop_all was set (for the log messages).
 #define MULTI_G1_STOP_NONE 0
@@ -65,7 +67,11 @@ namespace ipc_shared_multi_g1 {
 constexpr uint32_t kMagic = 0x4731534e;  // "G1SN"
 constexpr uint32_t kVersion = 1;
 // _v1: the name follows kVersion, so a block left by an older build is never reused.
+#if MULTI_G1_MAX_ROBOTS == 2
 constexpr const char kDefaultShmName[] = "/multi_g1_shared_data_ipc_v1";
+#else
+constexpr const char kDefaultShmName[] = "/multi_g1_shared_data_ipc_v1_r3";
+#endif
 
 // Monotonic clock [ns]: the same clock in every process on this PC, so heartbeats written by
 // one g1_ctrl can be compared in the other. Not wall time: it never jumps.

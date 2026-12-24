@@ -65,5 +65,14 @@ add_executable(unitree_mujoco_multi ${SIM_SRC} src/main_multi.cc)
 # Scripted buttons and elastic bands for the two-robot simulator (tests without a gamepad).
 add_executable(sim_test_input src/sim_test_input.cc)
 
+# Three-robot simulation (3-robot milestone, branch ablations_ral): the same sources with SIM_MAX_G1 = 3 and their
+# own shared-memory block (/multi_g1_sim_data_ipc_v5_r3), so they never touch the two-robot setup.
+add_executable(g1_shm_bridge3 src/g1_shm_bridge.cc)
+target_compile_definitions(g1_shm_bridge3 PRIVATE SIM_MAX_G1=3)
+add_executable(unitree_mujoco_multi3 ${SIM_SRC} src/main_multi.cc)
+target_compile_definitions(unitree_mujoco_multi3 PRIVATE SIM_MAX_G1=3)
+add_executable(sim_test_input3 src/sim_test_input.cc)
+target_compile_definitions(sim_test_input3 PRIVATE SIM_MAX_G1=3)
+
 # The simulator as motion capture: ground-truth torso and box poses as Mocap_Est UDP packets.
 add_executable(sim_mocap src/sim_mocap.cc)        # name <= 15 characters: pkill -x can match it

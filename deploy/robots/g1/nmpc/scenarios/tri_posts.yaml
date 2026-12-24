@@ -1,0 +1,9 @@
+# 3-robot milestone: 9 m past three posts placed alternately beside the path, with room for the triangular board
+# (the slalom's poles almost on the path made the NMPC lift and tilt the big board over them). Board heading fixed.
+tsim: 75
+waypoints:
+  - [9.0, 0.0, 0.85, 0, 66]
+obstacles:
+  - [2.5,  0.95, 0.85, 0.20]
+  - [5.0, -0.95, 0.85, 0.20]
+  - [7.5,  0.95, 0.85, 0.20]

@@ -19,7 +19,13 @@
 #include <iostream>
 #include <string>
 
-#define SIM_MAX_G1 2         // robots in the shared block
+#ifndef SIM_MAX_G1
+#define SIM_MAX_G1 2         // robots in the shared block (a 3-robot sim-only build sets -DSIM_MAX_G1=3)
+#endif
+#define SIM_NUM_HANDS (2 * SIM_MAX_G1)
+#define SIM_STR2(x) #x
+#define SIM_STR(x) SIM_STR2(x)
+#define SIM_ROBOTS_STR SIM_STR(SIM_MAX_G1)
 #define SIM_G1_NUM_MOTOR 29  // SDK motor slots per G1 (waist roll/pitch are dummies on our 27-DoF)
 
 // Plain data only (no constructors), so the whole block can be zeroed with memset.
@@ -75,19 +81,19 @@ struct simWorldIPC
   double pelvis_angvel[SIM_MAX_G1][3];  // world frame [rad/s]
   double torso_pos[SIM_MAX_G1][3];      // torso_link (where the mocap markers are on hardware), world [m]
   double torso_quat[SIM_MAX_G1][4];     // w x y z
-  double palm_pos[4][3];                // palm sites in NMPC hand order: A left, A right, B left, B right
-  double palm_quat[4][4];               // w x y z
+  double palm_pos[SIM_NUM_HANDS][3];    // palm sites in NMPC hand order: A left, A right, B left, B right (, C left, C right)
+  double palm_quat[SIM_NUM_HANDS][4];   // w x y z
   int has_box;                          // 1 if the scene has the payload box (scene_two_g1_coop.xml)
   double box_pos[3];
   double box_quat[4];
   int grasp_active;                     // 1 while the palms are welded to the box (or, with a resting
                                         // box, once its stand is released)
   int grasp_welds;                      // 1: the scene welds the palms to the box; 0: the box only rests on them
-  double hand_fn[4];                    // contact force on the box from each hand (NMPC order), normal [N]
-  double hand_ft[4];                    // ... and tangential (friction) [N]
+  double hand_fn[SIM_NUM_HANDS];                    // contact force on the box from each hand (NMPC order), normal [N]
+  double hand_ft[SIM_NUM_HANDS];                    // ... and tangential (friction) [N]
   double other_fn;                      // normal force on the box from anything else (arms, bodies, floor) [N]
-  double tape_force[4];                 // force carried by each hand's tape (scene with tape welds) [N]
-  int tape_broken[4];                   // 1 once that tape tore (force above the scene's tape_limit_N)
+  double tape_force[SIM_NUM_HANDS];                 // force carried by each hand's tape (scene with tape welds) [N]
+  int tape_broken[SIM_NUM_HANDS];                   // 1 once that tape tore (force above the scene's tape_limit_N)
   double sim_time;
   uint64_t seq;
 };
@@ -115,7 +121,11 @@ namespace ipc_sim_multi_g1 {
 
 constexpr uint32_t kMagic = 0x4731534d;  // "G1SM"
 constexpr uint32_t kVersion = 5;   // 2: world poses and requests (two G1s + box); 3: contact forces; 4: tape; 5: torso poses
-constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v5";  // _v4: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
+#if SIM_MAX_G1 == 2
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v5";
+#else   // a team-size build of its own: never the two-robot block
+constexpr const char kDefaultShmName[] = "/multi_g1_sim_data_ipc_v5_r" SIM_ROBOTS_STR;
+#endif  // _v4: name follows kVersion, so an old block (e.g. left by a crash) never blocks a new run
 
 // This process's handle to the shared block (same as IPCContext in the A1 code).
 // "ctx" below is short for context. Every process has its own one.
