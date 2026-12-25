@@ -1,0 +1,89 @@
+<mujoco model="three_g1_coop_tri_clutter_10kg">
+  <!-- GENERATED from deploy/robots/g1/nmpc/scenarios/tri_clutter_10kg.yaml by simulate/scripts/make_coop3_scene.py. Three G1s carrying a
+       triangular board (coop_geom_n.hpp, R = 3). Angles in DEGREES. -->
+  <option timestep="0.002"/>
+  <statistic center="0 0 0.8" extent="2.0"/>
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.1 0.1 0.1" specular="0.9 0.9 0.9"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global cameraid="0" azimuth="-120" elevation="-25"/>
+  </visual>
+  <asset>
+    <model name="g1" file="scene_g1_27dof_handcontact.xml"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.55 0.7 0.85" rgb2="0.95 0.97 1.0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+    <mesh name="board" vertex="0.7200 0.0000 -0.0200 -0.3600 0.6235 -0.0200 -0.3600 -0.6235 -0.0200 0.7200 0.0000 0.0200 -0.3600 0.6235 0.0200 -0.3600 -0.6235 0.0200"/>
+  </asset>
+  <worldbody>
+    <light pos="1.5 0 3.5" dir="0 0 -1" directional="true"/>
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
+    <frame name="robot_a" pos="-0.5000 -0.0000 0" euler="0 0 0.0">
+      <attach model="g1" body="pelvis" prefix="a_"/>
+    </frame>
+    <frame name="robot_b" pos="0.2500 -0.4330 0" euler="0 0 120.0">
+      <attach model="g1" body="pelvis" prefix="b_"/>
+    </frame>
+    <frame name="robot_c" pos="0.2500 0.4330 0" euler="0 0 240.0">
+      <attach model="g1" body="pelvis" prefix="c_"/>
+    </frame>
+    <!-- Waist roll/pitch are locked on our G1. Dummy joints keep motor slots 13/14 for each robot's bridge. -->
+    <body name="a_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_roll_joint"/></body>
+    <body name="a_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="a_waist_pitch_joint"/></body>
+    <body name="b_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_roll_joint"/></body>
+    <body name="b_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="b_waist_pitch_joint"/></body>
+    <body name="c_waist_roll" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="c_waist_roll_joint"/></body>
+    <body name="c_waist_pitch" pos="0 0 20"><inertial pos="0 0 0" mass="1e-03" diaginertia="1e-03 1e-03 1e-03"/><joint name="c_waist_pitch_joint"/></body>
+    <body name="payload" pos="0 0 0.8300">
+      <freejoint name="payload_free"/>
+      <camera name="video_follow" mode="trackcom" pos="-1.600 -3.000 1.900" xyaxes="0.8824 -0.4706 0.0000 0.2296 0.4304 0.8729" fovy="50"/>
+      <geom name="payload_box" type="mesh" mesh="board" pos="0 0 0.085" mass="10.0" rgba="0.93 0.69 0.13 1" contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>
+    </body>
+    <geom name="obstacle_1" type="cylinder" pos="2.000 0.650 0.540" size="0.150 0.540" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_2" type="cylinder" pos="5.000 -0.650 0.540" size="0.150 0.540" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_3" type="cylinder" pos="8.000 0.650 0.540" size="0.150 0.540" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_4" type="cylinder" pos="2.000 -1.900 0.565" size="0.200 0.565" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_5" type="cylinder" pos="5.000 1.900 0.565" size="0.200 0.565" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+    <geom name="obstacle_6" type="cylinder" pos="8.000 -1.900 0.565" size="0.200 0.565" rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>
+  </worldbody>
+  <custom>
+    <numeric name="tape_limit_N" data="30.0"/>
+  </custom>
+  <equality>
+    <weld name="payload_stand" body1="payload" anchor="0 0 0.830"/>
+    <weld name="tape_1L" body1="a_left_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+    <weld name="tape_1R" body1="a_right_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+    <weld name="tape_2L" body1="b_left_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+    <weld name="tape_2R" body1="b_right_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+    <weld name="tape_3L" body1="c_left_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+    <weld name="tape_3R" body1="c_right_wrist_yaw_link" body2="payload" solref="0.2 1.0" active="false"/>
+  </equality>
+  <actuator>
+    <motor name="a_waist_roll" joint="a_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="a_waist_pitch" joint="a_waist_pitch_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_roll" joint="b_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="b_waist_pitch" joint="b_waist_pitch_joint" ctrlrange="-25 25"/>
+    <motor name="c_waist_roll" joint="c_waist_roll_joint" ctrlrange="-25 25"/>
+    <motor name="c_waist_pitch" joint="c_waist_pitch_joint" ctrlrange="-25 25"/>
+  </actuator>
+  <sensor>
+    <jointpos name="a_waist_roll_pos" joint="a_waist_roll_joint"/>
+    <jointpos name="a_waist_pitch_pos" joint="a_waist_pitch_joint"/>
+    <jointvel name="a_waist_roll_vel" joint="a_waist_roll_joint"/>
+    <jointvel name="a_waist_pitch_vel" joint="a_waist_pitch_joint"/>
+    <jointactuatorfrc name="a_waist_roll_torque" joint="a_waist_roll_joint"/>
+    <jointactuatorfrc name="a_waist_pitch_torque" joint="a_waist_pitch_joint"/>
+    <jointpos name="b_waist_roll_pos" joint="b_waist_roll_joint"/>
+    <jointpos name="b_waist_pitch_pos" joint="b_waist_pitch_joint"/>
+    <jointvel name="b_waist_roll_vel" joint="b_waist_roll_joint"/>
+    <jointvel name="b_waist_pitch_vel" joint="b_waist_pitch_joint"/>
+    <jointactuatorfrc name="b_waist_roll_torque" joint="b_waist_roll_joint"/>
+    <jointactuatorfrc name="b_waist_pitch_torque" joint="b_waist_pitch_joint"/>
+    <jointpos name="c_waist_roll_pos" joint="c_waist_roll_joint"/>
+    <jointpos name="c_waist_pitch_pos" joint="c_waist_pitch_joint"/>
+    <jointvel name="c_waist_roll_vel" joint="c_waist_roll_joint"/>
+    <jointvel name="c_waist_pitch_vel" joint="c_waist_pitch_joint"/>
+    <jointactuatorfrc name="c_waist_roll_torque" joint="c_waist_roll_joint"/>
+    <jointactuatorfrc name="c_waist_pitch_torque" joint="c_waist_pitch_joint"/>
+  </sensor>
+</mujoco>

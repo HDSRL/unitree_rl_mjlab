@@ -37,6 +37,7 @@ def main():
     path = sys.argv[1]
     scen = yaml.safe_load(open(path))
     name = os.path.splitext(os.path.basename(path))[0]
+    mass = float((scen.get("sim_box") or {}).get("mass", MASS))  # scenario may set sim_box: {mass: KG} (mass ablation)
     lines = []
     w = lines.append
     w(f'<mujoco model="three_g1_coop_{name}">')
@@ -85,13 +86,16 @@ def main():
     w('      <freejoint name="payload_free"/>')
     w(f'      <camera name="video_follow" mode="trackcom" pos="{off[0]:.3f} {off[1]:.3f} {off[2]:.3f}" '
       f'xyaxes="{xc[0]:.4f} {xc[1]:.4f} {xc[2]:.4f} {yc[0]:.4f} {yc[1]:.4f} {yc[2]:.4f}" fovy="50"/>')
-    w(f'      <geom name="payload_box" type="mesh" mesh="board" pos="0 0 {DZ:.3f}" mass="{MASS}" rgba="0.93 0.69 0.13 1" '
+    w(f'      <geom name="payload_box" type="mesh" mesh="board" pos="0 0 {DZ:.3f}" mass="{mass}" rgba="0.93 0.69 0.13 1" '
       'contype="3" conaffinity="3" friction="0.8 0.005 0.0001"/>')
     w('    </body>')
     # scenario: obstacles (posts) and the reference path (dots), as make_coop_scene.py draws them
     for k, o in enumerate(scen.get("obstacles") or [], start=1):
         x, y, z, rad = o[:4]
         half = (z + rad) / 2
+        # cbf_inflate: the scenario's radii are the CBF radii = TRUE + inflate (arms are not in the CBF model, as
+        # make_random_forest.py --inflate); the scene shows the TRUE posts
+        rad -= float(scen.get("cbf_inflate", 0.0))
         w(f'    <geom name="obstacle_{k}" type="cylinder" pos="{x:.3f} {y:.3f} {half:.3f}" size="{rad:.3f} {half:.3f}" '
           'rgba="0.78 0.18 0.18 0.55" contype="0" conaffinity="0"/>')
     w('  </worldbody>')

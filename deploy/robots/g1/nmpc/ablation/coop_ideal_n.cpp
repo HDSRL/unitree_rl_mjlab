@@ -9,6 +9,7 @@
 // Appends one row per run to the results CSV: solve time median / mean / p95 / max, payload tracking, smallest barrier
 // value, NLP size.
 
+#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -213,7 +214,20 @@ int main(int argc, char** argv)
                                    std::pow(x[G.poIdx() + 2] - ref0[2], 2));
         if (k > 0) { sumE2 += e * e; maxE = std::max(maxE, e); }
         Hf(std::vector<const double*>{x.data(), obsPar.data()}, std::vector<double*>{h.data()});
-        for (double v : h) minH = std::min(minH, v);
+        for (size_t i = 0; i < h.size(); i++) {
+            // env COOP_IDEAL_WHY=1: print each new lowest barrier (index in the formulation's order: I, II, III, IV, Vo, Vb)
+            if (h[i] < minH && h[i] < 0.0 && std::getenv("COOP_IDEAL_WHY"))
+                std::cout << "  min h " << h[i] << " at t " << t << " s, barrier " << i << std::endl;
+            minH = std::min(minH, h[i]);
+        }
+        if (std::getenv("COOP_IDEAL_WHY") && std::string(std::getenv("COOP_IDEAL_WHY")) == "2") {
+            // per step: solver status, payload, bases (first 3 states of each robot block: x, y, yaw), lowest barrier
+            const auto mi = std::min_element(h.begin(), h.end());
+            std::cout << "  t " << t << " " << st.at("return_status").as_string() << " po " << x[G.poIdx()] << " "
+                      << x[G.poIdx() + 1] << " " << x[G.poIdx() + 2];
+            for (int i = 0; i < G.R; i++) std::cout << " | b" << i << " " << x[27 * i] << " " << x[27 * i + 1];
+            std::cout << " | h " << *mi << " @" << (mi - h.begin()) << std::endl;
+        }
         // plant: ideal tracking over one step, then the hands back on the grasp
         std::vector<double> xn(nx);
         Fd(std::vector<const double*>{x.data(), uSol.data()}, std::vector<double*>{xn.data()});

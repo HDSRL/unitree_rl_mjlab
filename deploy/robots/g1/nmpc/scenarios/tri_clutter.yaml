@@ -1,0 +1,16 @@
+# 3-robot cluttered course (advisor 12-25): 10 m straight, three inner posts 0.65 m off the path (true surface 0.50 m) on alternating sides
+# (the leading robots walk ~0.5 m off the centre line, so the formation must move sideways around each), and an outer
+# post opposite each one (the team cannot swing wide). Board heading fixed. TRUE radii 0.15 (inner) / 0.20 (outer);
+# radii below = CBF radii = true + 0.08 m (cbf_inflate: arms are not in the CBF model; the scene shows the true posts).
+# Payload mass: variants tri_clutter_<M>kg.yaml set sim_box: {mass: M}.
+tsim: 120
+cbf_inflate: 0.08
+waypoints:
+  - [10.0, 0.0, 0.85, 0, 110]
+obstacles:
+  - [2.0,  0.65, 0.85, 0.23]
+  - [5.0, -0.65, 0.85, 0.23]
+  - [8.0,  0.65, 0.85, 0.23]
+  - [2.0, -1.90, 0.85, 0.28]
+  - [5.0,  1.90, 0.85, 0.28]
+  - [8.0, -1.90, 0.85, 0.28]

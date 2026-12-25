@@ -34,3 +34,36 @@ once past them. No monitor stops, no tape tears, no drops.
   A grasp was then lost at 25 s. The posts course above leaves room for the triangle.
 
 Videos: `videos/tri_eight_2x.mp4`, `videos/tri_posts_2x.mp4` (rendered offline from the simulator state, 2x speed).
+
+## Heavy payload in clutter (advisor request, 2026-12-25)
+
+Course `tri_clutter_<M>kg.yaml`: 10 m straight in 110 s, board heading fixed. Three inner posts (true radius 0.15 m) sit 0.65 m
+off the path on alternating sides (true surface 0.50 m from the path), so the team has to step about 0.3-0.45 m sideways
+around each. An outer post (true radius 0.20 m) stands opposite each one, at 1.90 m. As in the random-forest comparison, the
+CBF radii are the true radii + 0.08 m (the arms are not in the CBF model). Solver: N = 10, palm limit 15 deg, turn-rate
+limit 0.5 rad/s per step (the final-comparison settings). The NMPC is kinematic, so the payload mass is not modelled.
+Clearance = true minimum distance between any robot body or the board and any post, from the saved simulator state
+(MuJoCo collision detection; physical_clearance.py).
+
+| board mass | run | result | NLPs | solve median / p95 / max | payload RMS / max error | final | max tilt | max tape force | clearance |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 kg | 1 | completed | 1200/1200 | 42 / 76 / 131 ms | 16.6 / 55.5 cm | 2.0 cm | 17.5 deg | 16.9 N | 10.8 cm |
+| 8 kg | 2 | completed | 1200/1200 | 42 / 77 / 127 ms | 16.9 / 54.7 cm | 1.6 cm | 16.9 deg | 16.6 N | 11.0 cm |
+| 10 kg | 1 | completed | 1200/1200 | 43 / 77 / 129 ms | 18.4 / 54.6 cm | 1.6 cm | 17.2 deg | 22.9 N | 11.1 cm |
+| 10 kg | 2 | stopped at 15 s | 147 | 42 / - / 111 ms | - | - | - | - | - |
+
+- **8 kg works (2/2).** No contact, no monitor stops, no tape tears (tear limit 30 N).
+- **10 kg is at the robots' limit (1/2 here).** Run 2 stopped before the first post: robot A's left ankle pitch reached
+  45.7 Nm, over the 45 Nm safety limit, so the safety check sent it to Passive (and the shared stop sent all three). The
+  same ankle trip stopped the 10 kg figure 8 (`sim3_tri_eight_10kg`, robot B, 46.1 Nm). Board tracking was fine until the
+  trip in every case: the limit is the walking policy's ankle torque under load, not the NMPC.
+- The RMS error is mostly the planned detour: in the ideal loop (perfect tracking of the commands) the same course gives
+  9 cm RMS / 38 cm max. The heavy board adds lag. The ~17 deg peak tilt is the physical board on the palms, not the
+  commanded palm orientation (limited to 15 deg).
+- Course design notes. With the posts at 0.55 m and no inflation, robot B's shoulder (not in the CBF model) entered a post
+  by 4.7 cm in an 8 kg run, so the radii were inflated by 0.08 m. With the inflated posts at 0.55 m and 2.5 m apart, the
+  ideal loop showed the hand-workspace barrier failing as the team swapped sides between posts (four IPOPT iterations
+  per step), so the posts were moved to 0.65 m and 3 m apart.
+
+Videos: `videos/tri_clutter_8kg_2x.mp4` (8 kg, run 1), `videos/tri_clutter_10kg_2x.mp4` (10 kg, run 1). Logs: `logs/sim3_tri_clutter_*.csv`,
+`logs/sim3_tri_eight_10kg_*.csv`.
